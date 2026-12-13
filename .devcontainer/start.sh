@@ -9,56 +9,56 @@ cd "$(dirname "$0")/.."
 
 echo "▶ Подготовка окружения…"
 if [ ! -f .env ]; then
-  cp .env.example .env
-  python3 - <<'PY'
+  # Пишем чистый .env сами (без inline-комментариев из примера), чтобы значения
+  # гарантированно парсились docker compose одинаково на любой машине.
+  python3 - <<'PY_ENV'
 import base64
+import os
 import pathlib
 import secrets
-import re
 
 path = pathlib.Path(".env")
-text = path.read_text()
-
-def set_var(name: str, value: str) -> None:
-    global text
-    text = re.sub(rf"^{name}=.*$", f"{name}={value}", text, count=1, flags=re.M)
-
-set_var("POSTGRES_PASSWORD", secrets.token_urlsafe(18))
-set_var("JWT_SECRET", secrets.token_hex(32))
-set_var("ENCRYPTION_KEY", base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())
-set_var("INITIAL_ADMIN_EMAIL", "admin@example.com")
-set_var("INITIAL_ADMIN_PASSWORD", "StudyAdmin123")
-path.write_text(text)
+secrets_map = {
+    "POSTGRES_USER": "studyai",
+    "POSTGRES_PASSWORD": secrets.token_urlsafe(18),
+    "POSTGRES_DB": "studyai",
+    "POSTGRES_HOST": "postgres",
+    "POSTGRES_PORT": "5432",
+    "JWT_SECRET": secrets.token_hex(32),
+    "ENCRYPTION_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
+    "AI_PROVIDER": "openai_compatible",
+    "AI_API_KEY": os.environ.get("AI_API_KEY", ""),
+    "AI_BASE_URL": os.environ.get("AI_BASE_URL", ""),
+    "AI_CHAT_MODEL": os.environ.get("AI_CHAT_MODEL", ""),
+}
+lines = [
+    "ENVIRONMENT=development",
+    "LOG_LEVEL=INFO",
+    "WEB_PORT=8080",
+    *[f"{k}={v}" for k, v in secrets_map.items()],
+    "REDIS_URL=redis://redis:6379/0",
+    "ACCESS_TOKEN_EXPIRE_MINUTES=720",
+    "REFRESH_TOKEN_EXPIRE_DAYS=14",
+    "COOKIE_SECURE=false",
+    "COOKIE_SAMESITE=lax",
+    "INITIAL_ADMIN_EMAIL=admin@example.com",
+    "INITIAL_ADMIN_PASSWORD=StudyAdmin123",
+]
+path.write_text("\n".join(lines) + "\n")
 print("  .env создан со случайными секретами")
-PY
+PY_ENV
 else
   echo "  .env уже существует — оставляю как есть"
-fi
-
-# ИИ-ключ можно положить в Codespaces Secrets (Settings → Secrets → AI_API_KEY),
-# тогда он подхватится автоматически.
-if [ -n "${AI_API_KEY:-}" ] && grep -q '^AI_API_KEY=$' .env; then
-  python3 - "$AI_API_KEY" <<'PY'
-import pathlib, re, sys
-key = sys.argv[1]
-p = pathlib.Path(".env")
-t = p.read_text()
-t = re.sub(r"^AI_API_KEY=.*$", f"AI_API_KEY={key}", t, count=1, flags=re.M)
-if re.search(r"^AI_BASE_URL=$", t, flags=re.M):
-    t = re.sub(r"^AI_BASE_URL=.*$", "AI_BASE_URL=https://openrouter.ai/api/v1", t, count=1, flags=re.M)
-if re.search(r"^AI_CHAT_MODEL=$", t, flags=re.M):
-    t = re.sub(r"^AI_CHAT_MODEL=.*$", "AI_CHAT_MODEL=openai/gpt-4o-mini", t, count=1, flags=re.M)
-p.write_text(t)
-print("  AI_API_KEY из секрета Codespaces добавлен в .env")
-PY
 fi
 
 echo "▶ Сборка и запуск контейнеров (первый раз 3–6 минут)…"
 docker compose up -d --build
 
 echo "▶ Ожидание готовности API…"
-for _ in $(seq 1 90); do
+health_ok=0
+for _ in $(seq 1 120); do
   if curl -fsS http://localhost:8080/api/v1/health >/dev/null 2>&1; then
+    health_ok=1
     echo "  API отвечает"
     break
   fi
@@ -66,6 +66,16 @@ for _ in $(seq 1 90); do
 done
 
 docker compose ps
+
+if [ "$health_ok" -ne 1 ]; then
+  echo
+  echo "✖ API не поднялся за 4 минуты. Вот что пишет backend:"
+  echo "--------------------------------------------------------------------"
+  docker compose logs backend --tail=40 || true
+  echo "--------------------------------------------------------------------"
+  echo "Пришлите эти строки — по ним видно точную причину."
+  exit 1
+fi
 cat <<'TXT'
 
 ============================================================================
