@@ -149,8 +149,9 @@ class Settings(BaseSettings):
 
     # ---- ИИ: chat ----
     @property
-    def ai_api_key_value(self) -> str:
-        return self.AI_API_KEY.get_secret_value()
+    def ai_api_key_value(self) -> str | None:
+        key = self.AI_API_KEY
+        return key.get_secret_value() if key else None
 
     @property
     def ai_extra_headers(self) -> dict[str, str]:
