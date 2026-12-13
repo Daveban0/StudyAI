@@ -169,7 +169,9 @@ def test_refresh_rotates_tokens(client: TestClient) -> None:
     assert new_refresh and new_refresh != old_refresh
 
     # Старый refresh отозван — повторное использование отклоняется
-    client.cookies.set(REFRESH_COOKIE, old_refresh, path="/api/v1/auth")
+    # (сначала убираем ротированную куку, иначе клиент пришлёт именно её)
+    client.cookies.clear()
+    client.cookies.set(REFRESH_COOKIE, old_refresh, path="/api")
     r2 = client.post(REFRESH_URL, headers=csrf_headers(client))
     assert r2.status_code == 401
 
@@ -356,3 +358,32 @@ def test_cookie_client_gets_both_cookies_and_tokens(client: TestClient) -> None:
     assert r.cookies.get(REFRESH_COOKIE)
     assert r.json()["access_token"]
     assert r.json()["token_type"] == "bearer"
+
+
+def test_session_survives_with_only_refresh_cookie(client: TestClient) -> None:
+    """Браузер в iframe может не сохранить access-куку — сессия держится
+    на refresh-куке (DB-backed, HttpOnly, path=/api)."""
+    register(client)
+    # эмулируем потерю короткоживущей access-куки
+    client.cookies.delete(ACCESS_COOKIE)
+
+    r = client.get(ME_URL)
+    assert r.status_code == 200, r.text
+    assert r.json()["email"] == "student@example.com"
+
+    # небезопасный метод по-прежнему требует CSRF
+    assert client.post("/api/v1/goals", json={"title": "без csrf"}).status_code == 403
+    created = client.post(
+        "/api/v1/goals",
+        json={"title": "Цель", "target_value": 1},
+        headers=csrf_headers(client),
+    )
+    assert created.status_code == 201, created.text
+
+
+def test_refresh_cookie_session_ends_after_logout(client: TestClient) -> None:
+    """После выхода refresh-токен отозван в БД — сессия не восстанавливается."""
+    register(client)
+    assert client.post(LOGOUT_URL, headers=csrf_headers(client)).status_code == 200
+    client.cookies.delete(ACCESS_COOKIE)
+    assert client.get(ME_URL).status_code == 401

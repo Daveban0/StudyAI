@@ -172,7 +172,10 @@ def set_auth_cookies(response: Any, access_token: str, refresh_token: str) -> No
         refresh_token,
         max_age=max_refresh,
         httponly=True,
-        path="/api/v1/auth",
+        # Путь /api, а не /api/v1/auth: браузер в iframe может не сохранить
+        # короткоживущую access-куку, и тогда единственный работающий
+        # credential — refresh-кука. Она HttpOnly и уходит только на свой API.
+        path="/api",
         **common,
     )
 
@@ -192,6 +195,8 @@ def set_csrf_cookie(response: Any, token: str) -> None:
 def clear_auth_cookies(response: Any) -> None:
     common = _cookie_common_kwargs()
     response.delete_cookie(ACCESS_COOKIE, path="/api", **common)
+    response.delete_cookie(REFRESH_COOKIE, path="/api", **common)
+    # старый путь тоже чистим — на случай, если кука осталась от прежней версии
     response.delete_cookie(REFRESH_COOKIE, path="/api/v1/auth", **common)
 
 

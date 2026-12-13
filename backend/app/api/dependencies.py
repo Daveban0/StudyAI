@@ -9,10 +9,15 @@ from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundError, PermissionDeniedError, UnauthorizedError
-from app.core.security import ACCESS_COOKIE, decode_token
+from app.core.security import (
+    ACCESS_COOKIE,
+    REFRESH_COOKIE,
+    decode_token,
+    hash_token_value,
+)
 from app.database.models import User
 from app.database.session import get_db
-from app.database.repositories import UserRepository
+from app.database.repositories import RefreshTokenRepository, UserRepository
 
 logger = logging.getLogger("app")
 
@@ -36,35 +41,67 @@ def get_request_token(request: Request) -> str | None:
     return request.cookies.get(ACCESS_COOKIE) or get_bearer_token(request)
 
 
+async def _user_from_refresh_cookie(request: Request, db: AsyncSession) -> User | None:
+    """Пользователь по refresh-куке (DB-backed сессия), если access-токена нет.
+
+    Зачем: внутри iframe браузер иногда не сохраняет короткоживущую
+    access-куку и не отдаёт клиенту токен из тела ответа, но долгоживущую
+    refresh-куку присылает всегда (она HttpOnly и живёт на path=/api).
+    Refresh-токен хранится в БД хешем, отзывается при выходе и ротации,
+    поэтому служит полноценным подтверждением сессии. CSRF для небезопасных
+    методов по-прежнему проверяется отдельно.
+    """
+    raw = request.cookies.get(REFRESH_COOKIE)
+    if not raw:
+        return None
+    stored = await RefreshTokenRepository(db).get_valid(hash_token_value(raw))
+    if stored is None:
+        return None
+    user = await UserRepository(db).get_by_id(stored.user_id)
+    if user is None or user.is_blocked:
+        return None
+    return user
+
+
 async def get_current_user(request: Request, db: DbDep) -> User:
     """Пользователь из HttpOnly-cookie с access JWT или Bearer-заголовка.
 
     Проверяет подпись, срок, тип токена и блокировку аккаунта.
     """
     raw = get_request_token(request)
-    if not raw:
+    payload = decode_token(raw, "access") if raw else None
+
+    if payload is not None:
+        try:
+            user_id = int(payload["sub"])
+        except (KeyError, ValueError):
+            raise UnauthorizedError("Сессия недействительна. Войдите снова.")
+        user = await UserRepository(db).get_by_id(user_id)
+        if user is None:
+            raise UnauthorizedError("Сессия недействительна. Войдите снова.")
+        if user.is_blocked:
+            raise PermissionDeniedError("Аккаунт заблокирован администратором.")
+        return user
+
+    # Запасной путь: сессия подтверждается refresh-кукой (см. _user_from_refresh_cookie)
+    user = await _user_from_refresh_cookie(request, db)
+    if user is not None:
+        return user
+
+    if not raw and not request.cookies.get(REFRESH_COOKIE):
         # Диагностика для разбора проблем с cookie в iframe/превью
         logger.warning(
-            "Нет токена доступа: cookie=%s bearer=%s путь=%s",
+            "Нет токена доступа: cookie=%s bearer=%s refresh=%s путь=%s",
             bool(request.cookies.get(ACCESS_COOKIE)),
             bool(get_bearer_token(request)),
+            bool(request.cookies.get(REFRESH_COOKIE)),
             request.url.path,
         )
-        raise UnauthorizedError("Требуется вход в аккаунт.")
-    payload = decode_token(raw, "access")
-    if payload is None:
-        raise UnauthorizedError("Сессия недействительна. Войдите снова.")
-    try:
-        user_id = int(payload["sub"])
-    except (KeyError, ValueError):
-        raise UnauthorizedError("Сессия недействительна. Войдите снова.")
-
-    user = await UserRepository(db).get_by_id(user_id)
-    if user is None:
-        raise UnauthorizedError("Сессия недействительна. Войдите снова.")
-    if user.is_blocked:
-        raise PermissionDeniedError("Аккаунт заблокирован администратором.")
-    return user
+    raise UnauthorizedError(
+        "Требуется вход в аккаунт."
+        if not raw and not request.cookies.get(REFRESH_COOKIE)
+        else "Сессия недействительна. Войдите снова."
+    )
 
 
 async def get_current_admin(user: Annotated[User, Depends(get_current_user)]) -> User:
@@ -77,11 +114,9 @@ async def get_current_admin(user: Annotated[User, Depends(get_current_user)]) ->
 async def get_optional_user(request: Request, db: DbDep) -> User | None:
     """Пользователь, если токен валиден, иначе None (без ошибок)."""
     raw = get_request_token(request)
-    if not raw:
-        return None
-    payload = decode_token(raw, "access")
+    payload = decode_token(raw, "access") if raw else None
     if payload is None:
-        return None
+        return await _user_from_refresh_cookie(request, db)
     try:
         user_id = int(payload["sub"])
     except (KeyError, ValueError):

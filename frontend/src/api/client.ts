@@ -47,6 +47,53 @@ function storages(): Storage[] {
   return list;
 }
 
+/**
+ * Проверка, что браузер действительно разрешает запись в Storage.
+ * В iframe с жёсткой изоляцией оба Storage бросают исключение.
+ */
+function storageWorks(): boolean {
+  const store = storages()[0];
+  if (!store) return false;
+  try {
+    const probe = '__sa_probe__';
+    store.setItem(probe, '1');
+    store.removeItem(probe);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Крайний случай: Storage недоступен (встроенное окно, приватный режим).
+ * Тогда токен живёт в URL-фрагменте (`#access=…`) — он сохраняется при
+ * перезагрузке страницы и не уходит на сервер (фрагмент не передаётся в HTTP).
+ * Компромисс осознанный: это резерв для превью, основной путь — Storage/cookie.
+ */
+function readHashTokens(): { access: string | null; refresh: string | null } {
+  try {
+    const params = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    return { access: params.get('access'), refresh: params.get('refresh') };
+  } catch {
+    return { access: null, refresh: null };
+  }
+}
+
+function writeHashTokens(access: string | null, refresh: string | null): void {
+  try {
+    const params = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    if (access) params.set('access', access);
+    else params.delete('access');
+    if (refresh) params.set('refresh', refresh);
+    else params.delete('refresh');
+    const hash = params.toString();
+    const { pathname, search } = window.location;
+    window.history.replaceState(null, '', `${pathname}${search}${hash ? `#${hash}` : ''}`);
+  } catch {
+    /* история недоступна — токен останется в памяти */
+  }
+}
+
 function readStore(key: string): string | null {
   for (const store of storages()) {
     try {
@@ -56,7 +103,8 @@ function readStore(key: string): string | null {
       /* игнорируем и пробуем следующее хранилище */
     }
   }
-  return null;
+  const hash = readHashTokens();
+  return key === TOKEN_KEY ? hash.access : hash.refresh;
 }
 
 function writeStore(key: string, value: string | null): void {
@@ -67,6 +115,13 @@ function writeStore(key: string, value: string | null): void {
     } catch {
       /* переполнение/запрет — пробуем следующее хранилище */
     }
+  }
+  if (!storageWorks()) {
+    const current = readHashTokens();
+    writeHashTokens(
+      key === TOKEN_KEY ? value : current.access,
+      key === REFRESH_KEY ? value : current.refresh,
+    );
   }
 }
 
@@ -82,6 +137,14 @@ export function setAuthTokens(access: string | null, refresh: string | null): vo
 export function loadAuthTokens(): void {
   accessToken = readStore(TOKEN_KEY);
   refreshToken = readStore(REFRESH_KEY);
+  // Если токены пришли из URL-фрагмента, а Storage уже доступен —
+  // переносим их в хранилище и убираем из адресной строки.
+  const hash = readHashTokens();
+  if ((hash.access || hash.refresh) && storageWorks()) {
+    if (accessToken) writeStore(TOKEN_KEY, accessToken);
+    if (refreshToken) writeStore(REFRESH_KEY, refreshToken);
+    writeHashTokens(null, null);
+  }
 }
 
 export function hasAuthToken(): boolean {
