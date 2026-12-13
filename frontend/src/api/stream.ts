@@ -50,16 +50,18 @@ async function postStream(
   retried = false,
 ): Promise<void> {
   await ensureCsrf();
+  const isFormData = body instanceof FormData;
   let response: Response;
   try {
     response = await fetch(`${API_BASE}${path}`, {
       method: 'POST',
       credentials: 'include',
       headers: {
-        'Content-Type': 'application/json',
+        // Для FormData Content-Type ставит сам браузер (с boundary)
+        ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
         'X-CSRF-Token': getCookie('sa_csrf') ?? '',
       },
-      body: JSON.stringify(body),
+      body: isFormData ? (body as FormData) : JSON.stringify(body),
       signal: handlers.signal,
     });
   } catch (err) {
@@ -124,4 +126,7 @@ async function postStream(
 export const streamApi = {
   post: (path: string, body: unknown, handlers: StreamHandlers) =>
     postStream(path, body, handlers),
+  /** multipart/form-data (загрузка файлов) */
+  postForm: (path: string, formData: FormData, handlers: StreamHandlers) =>
+    postStream(path, formData, handlers),
 };

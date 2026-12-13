@@ -11,6 +11,7 @@ import ForbiddenPage from './pages/ForbiddenPage';
 import DashboardPage from './pages/app/DashboardPage';
 import SectionStubPage from './pages/app/SectionStubPage';
 import TutorPage from './pages/app/TutorPage';
+import SolvePage from './pages/app/SolvePage';
 import OnboardingPage from './pages/app/OnboardingPage';
 import SettingsPage from './pages/app/SettingsPage';
 import SubjectsPage from './pages/app/SubjectsPage';
@@ -65,7 +66,7 @@ export default function App() {
       >
         <Route index element={<DashboardPage />} />
         <Route path="tutor" element={<TutorPage />} />
-        <Route path="solve" element={<SectionStubPage title="Решить по фото / файлу" icon="📸" stage={6} />} />
+        <Route path="solve" element={<SolvePage />} />
         <Route path="subjects" element={<SubjectsPage />} />
         <Route path="notes" element={<SectionStubPage title="Конспекты" icon="📝" stage={7} />} />
         <Route path="tests" element={<SectionStubPage title="Тесты и тренировки" icon="🧠" stage={8} />} />
