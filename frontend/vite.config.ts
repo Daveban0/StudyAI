@@ -22,6 +22,7 @@ const apiProxy: Record<string, ProxyOptions> = {
 };
 
 export default defineConfig({
+  base: '/StudyAI/',
   plugins: [react()],
   server: {
     host: '0.0.0.0',
