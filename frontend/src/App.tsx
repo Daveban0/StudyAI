@@ -15,6 +15,8 @@ import SolvePage from './pages/app/SolvePage';
 import NotesPage from './pages/app/NotesPage';
 import TestsPage from './pages/app/TestsPage';
 import SchedulePage from './pages/app/SchedulePage';
+import StatsPage from './pages/app/StatsPage';
+import GoalsPage from './pages/app/GoalsPage';
 import OnboardingPage from './pages/app/OnboardingPage';
 import SettingsPage from './pages/app/SettingsPage';
 import SubjectsPage from './pages/app/SubjectsPage';
@@ -74,8 +76,8 @@ export default function App() {
         <Route path="notes" element={<NotesPage />} />
         <Route path="tests" element={<TestsPage />} />
         <Route path="schedule" element={<SchedulePage />} />
-        <Route path="stats" element={<SectionStubPage title="Статистика" icon="📊" stage={10} />} />
-        <Route path="goals" element={<SectionStubPage title="Мои цели" icon="🎯" stage={10} />} />
+        <Route path="stats" element={<StatsPage />} />
+        <Route path="goals" element={<GoalsPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="help" element={<HelpPage />} />
         <Route

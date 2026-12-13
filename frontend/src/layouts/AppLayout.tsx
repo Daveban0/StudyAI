@@ -1,8 +1,47 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import NotificationBell from '../components/NotificationBell';
 import ThemeToggle from '../components/ThemeToggle';
+import { api } from '../api/client';
 import { useAuthStore } from '../store/authStore';
+
+/**
+ * Честный учёт времени обучения: старт при входе, ping раз в минуту,
+ * стоп при скрытии вкладки/выходе. Ошибки сети не критичны.
+ */
+function useStudyTracker() {
+  const stoppedRef = useRef(false);
+  useEffect(() => {
+    stoppedRef.current = false;
+    const silent = (p: Promise<unknown>) => p.catch(() => undefined);
+    void silent(api.post('/study-sessions/start', {}, {}));
+    const ping = window.setInterval(() => {
+      void silent(api.post('/study-sessions/ping', {}, {}));
+    }, 60_000);
+
+    const stop = () => {
+      if (stoppedRef.current) return;
+      stoppedRef.current = true;
+      void silent(api.post('/study-sessions/stop', {}, {}));
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        stop();
+      } else {
+        stoppedRef.current = false;
+        void silent(api.post('/study-sessions/start', {}, {}));
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', stop);
+    return () => {
+      window.clearInterval(ping);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', stop);
+      stop();
+    };
+  }, []);
+}
 
 interface NavItem {
   to: string;
@@ -99,6 +138,7 @@ export default function AppLayout() {
   const navigate = useNavigate();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  useStudyTracker();
 
   // Закрытие drawer по Escape
   useEffect(() => {
