@@ -36,6 +36,8 @@ from app.database.repositories import (
 )
 from app.schemas.admin import (
     AdminOverviewOut,
+    AIConnectOut,
+    AIKeyIn,
     AdminUserOut,
     AdminUsersOut,
     AISettingsIn,
@@ -48,6 +50,7 @@ from app.schemas.admin import (
     LimitsOut,
 )
 from app.services.ai import AIConfig, create_provider, get_ai_config
+from app.services.ai.presets import SUPPORTED_HINT, detect_preset
 from app.services.ai.base import AIMessage
 from app.services.scheduler.jobs import scheduler
 from app.utils.url_guard import ensure_safe_base_url
@@ -148,6 +151,93 @@ class AdminService:
         await self.session.commit()
         logger.info("Админ обновил настройки ИИ scope=%s", scope)
         return await self.get_ai_settings(scope)
+
+    async def connect_with_key(self, scope: str, payload: AIKeyIn) -> AIConnectOut:
+        """Подключить ИИ по одному API-ключу.
+
+        Провайдер, адрес API и модели определяются по префиксу ключа.
+        Сначала делаем реальный тестовый запрос — и только если он удался,
+        сохраняем настройки (для чата и для фото сразу, ключ один).
+        """
+        key = payload.api_key.strip()
+        preset = detect_preset(key)
+        if preset is None:
+            raise ValidationAppError(
+                "Не удалось определить провайдера по ключу. Поддерживаются: "
+                f"{SUPPORTED_HINT}. Другой провайдер можно настроить вручную "
+                "в расширенных настройках."
+            )
+
+        base_url = ensure_safe_base_url(preset.base_url)
+        chat_model = preset.chat_model
+        vision_model = preset.vision_model or preset.chat_model
+
+        config = AIConfig(
+            provider=preset.provider,
+            api_key=key,
+            base_url=base_url,
+            model=chat_model,
+            temperature=0.0,
+            max_tokens=16,
+            timeout=app_settings.AI_TIMEOUT,
+        )
+        provider = create_provider(config)
+        started = time.perf_counter()
+        ok = True
+        error: str | None = None
+        try:
+            await provider.chat(
+                [AIMessage(role="user", content="Ответь одним словом: pong")],
+                model=chat_model,
+                temperature=0.0,
+                max_tokens=16,
+            )
+        except Exception as exc:  # noqa: BLE001 — текст ошибки показываем админу
+            ok = False
+            error = (getattr(exc, "message", None) or str(exc) or exc.__class__.__name__)[:500]
+            logger.warning("Подключение ИИ по ключу не удалось: %s", error)
+        finally:
+            await provider.aclose()
+        latency = int((time.perf_counter() - started) * 1000)
+
+        if ok:
+            try:
+                encrypted = encrypt_value(key)
+            except Exception:  # noqa: BLE001 — EncryptionNotConfigured
+                raise ValidationAppError(
+                    "ENCRYPTION_KEY не настроен на сервере: сохранить ключ ИИ "
+                    "в БД невозможно. Задайте ENCRYPTION_KEY в .env и перезапустите."
+                ) from None
+            common = {
+                "use_env": False,
+                "provider": preset.provider,
+                "base_url": base_url,
+                "api_key_encrypted": encrypted,
+                "timeout": app_settings.AI_TIMEOUT,
+                "temperature": app_settings.AI_TEMPERATURE,
+                "max_tokens": app_settings.AI_MAX_TOKENS,
+            }
+            await self.ai_settings.upsert(scope, {**common, "model": chat_model})
+            if scope == "chat":
+                await self.ai_settings.upsert("vision", {**common, "model": vision_model})
+            else:
+                await self.ai_settings.upsert("chat", {**common, "model": chat_model})
+            await self.session.commit()
+            logger.info(
+                "ИИ подключён по ключу: провайдер=%s модель=%s", preset.provider, chat_model
+            )
+
+        settings_out = await self.get_ai_settings(scope)
+        return AIConnectOut(
+            ok=ok,
+            provider=preset.provider,
+            provider_label=preset.label,
+            model=chat_model,
+            base_url=base_url,
+            latency_ms=latency,
+            error=error,
+            settings=settings_out,
+        )
 
     async def reset_ai_settings(self, scope: str) -> AISettingsOut:
         await self.ai_settings.reset_to_env(scope)

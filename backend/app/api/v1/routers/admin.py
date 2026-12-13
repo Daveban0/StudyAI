@@ -13,6 +13,8 @@ from app.schemas.admin import (
     AdminOverviewOut,
     AdminUserOut,
     AdminUsersOut,
+    AIConnectOut,
+    AIKeyIn,
     AISettingsIn,
     AISettingsOut,
     AITestIn,
@@ -50,6 +52,17 @@ async def save_ai_settings(
     scope: Scope, payload: AISettingsIn, _: CurrentAdmin, db: DbDep
 ) -> AISettingsOut:
     return await AdminService(db).save_ai_settings(scope, payload)
+
+
+@router.post(
+    "/ai-settings/{scope}/connect",
+    response_model=AIConnectOut,
+    summary="Подключить ИИ по одному API-ключу (провайдер и модель — авто)",
+)
+async def connect_ai(
+    scope: Scope, payload: AIKeyIn, _: CurrentAdmin, db: DbDep
+) -> AIConnectOut:
+    return await AdminService(db).connect_with_key(scope, payload)
 
 
 @router.post(

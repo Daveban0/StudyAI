@@ -82,6 +82,33 @@ class AITestIn(BaseModel):
         return ensure_safe_base_url(v or "") or None
 
 
+class AIKeyIn(BaseModel):
+    """Подключение по одному ключу: провайдер и модель определяются сами."""
+
+    api_key: str = Field(min_length=8, max_length=500)
+
+    @field_validator("api_key")
+    @classmethod
+    def _strip(cls, v: str) -> str:
+        value = v.strip()
+        if not value or any(c.isspace() for c in value):
+            raise ValueError("Ключ не должен содержать пробелов.")
+        return value
+
+
+class AIConnectOut(BaseModel):
+    """Результат «вставил ключ → подключилось»."""
+
+    ok: bool
+    provider: str
+    provider_label: str
+    model: str
+    base_url: str
+    latency_ms: int
+    error: str | None = None
+    settings: AISettingsOut
+
+
 class AITestOut(BaseModel):
     ok: bool
     provider: str

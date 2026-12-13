@@ -437,3 +437,107 @@ def test_announcement_rejects_external_link(client: TestClient, admin_id: int) -
 def test_announcement_title_required(client: TestClient, admin_id: int) -> None:
     r = client.post(f"{ADMIN}/announcements", json={"title": "", "body": "x"})
     assert r.status_code == 422
+
+
+# ==================== Подключение по одному ключу ====================
+class _FakeProvider:
+    """Заглушка провайдера для тестов подключения по ключу."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def chat(self, messages, *, model, temperature, max_tokens):  # type: ignore[no-untyped-def]
+        from app.services.ai.base import AIChatResult
+
+        self.calls += 1
+        return AIChatResult(content="pong", model=model)
+
+    async def aclose(self) -> None:
+        return None
+
+
+def test_connect_by_key_detects_groq(
+    client: TestClient, admin_id: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Провайдер, адрес и модель определяются по префиксу ключа."""
+    fake = _FakeProvider()
+    monkeypatch.setattr(
+        "app.services.admin.service.create_provider", lambda cfg: fake
+    )
+
+    r = client.post(
+        f"{ADMIN}/ai-settings/chat/connect",
+        json={"api_key": "gsk_testkey1234567890"},
+    )
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["ok"] is True
+    assert data["provider"] == "openai_compatible"
+    assert data["provider_label"] == "Groq"
+    assert data["base_url"] == "https://api.groq.com/openai/v1"
+    assert data["model"] == "llama-3.3-70b-versatile"
+    # ключ сохранён зашифрованным и не утёк в ответ
+    assert "gsk_testkey1234567890" not in r.text
+    assert data["settings"]["source"] == "db"
+    assert data["settings"]["api_key_configured"] is True
+
+    # ключ один — фото-модель настроена тем же действием
+    vision = client.get(f"{ADMIN}/ai-settings/vision").json()
+    assert vision["source"] == "db"
+    assert vision["model"] == "llama-3.2-90b-vision-preview"
+
+
+def test_connect_by_key_detects_gemini_and_anthropic(
+    client: TestClient, admin_id: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "app.services.admin.service.create_provider", lambda cfg: _FakeProvider()
+    )
+    gemini = client.post(
+        f"{ADMIN}/ai-settings/chat/connect", json={"api_key": "AIzaSyExampleKey123"}
+    )
+    assert gemini.status_code == 200, gemini.text
+    assert gemini.json()["provider"] == "gemini"
+    assert gemini.json()["base_url"].startswith("https://generativelanguage")
+
+    anthropic = client.post(
+        f"{ADMIN}/ai-settings/chat/connect",
+        json={"api_key": "sk-ant-api03-example-key"},
+    )
+    assert anthropic.status_code == 200, anthropic.text
+    assert anthropic.json()["provider"] == "anthropic"
+
+
+def test_connect_by_key_rejects_unknown_prefix(
+    client: TestClient, admin_id: int
+) -> None:
+    r = client.post(
+        f"{ADMIN}/ai-settings/chat/connect", json={"api_key": "unknown-key-12345"}
+    )
+    assert r.status_code == 422, r.text
+    assert "определить провайдера" in r.text
+
+
+def test_connect_by_key_does_not_save_failed_key(
+    client: TestClient, admin_id: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Если тестовый запрос не прошёл — настройки не сохраняются."""
+
+    class FailingProvider(_FakeProvider):
+        async def chat(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+            raise RuntimeError("invalid api key")
+
+    monkeypatch.setattr(
+        "app.services.admin.service.create_provider", lambda cfg: FailingProvider()
+    )
+    before = client.get(f"{ADMIN}/ai-settings/chat").json()
+    r = client.post(
+        f"{ADMIN}/ai-settings/chat/connect", json={"api_key": "sk-or-v1-badkey"}
+    )
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["ok"] is False
+    assert "invalid api key" in (data["error"] or "")
+    after = client.get(f"{ADMIN}/ai-settings/chat").json()
+    assert after["source"] == before["source"]
+    assert after["model"] == before["model"]
