@@ -8,6 +8,9 @@ export default defineConfig({
   server: {
     host: '0.0.0.0',
     port: 5173,
+    // Домены туннеля/превью (Arena, E2B) должны приниматься dev-сервером,
+    // иначе Vite отвечает 403 «Blocked request» при открытии по внешнему URL.
+    allowedHosts: ['.e2b.app', '.arena.ai', 'localhost', '127.0.0.1'],
     // Проксируем API на backend — frontend никогда не ходит напрямую в БД/ИИ
     proxy: {
       '/api': {
