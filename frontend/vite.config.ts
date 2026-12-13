@@ -8,6 +8,8 @@ export default defineConfig({
   server: {
     host: '0.0.0.0',
     port: 5173,
+    // Превью жёстко привязано к :5173 — не «уезжаем» на 5174, если порт занят
+    strictPort: true,
     // Домены туннеля/превью (Arena, E2B) должны приниматься dev-сервером,
     // иначе Vite отвечает 403 «Blocked request» при открытии по внешнему URL.
     allowedHosts: ['.e2b.app', '.arena.ai', 'localhost', '127.0.0.1'],
