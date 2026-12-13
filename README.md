@@ -115,8 +115,8 @@ npm run dev          # http://localhost:5173, /api проксируется на
 Тесты:
 
 ```bash
-cd backend && pytest -q          # 170 тестов: конфигурация, API, миграции, ИИ-адаптеры
-cd frontend && npm run test      # 48 тестов Vitest + Testing Library
+cd backend && pytest -q          # 175 тестов: конфигурация, API, миграции, ИИ-адаптеры
+cd frontend && npm run test      # 51 тест Vitest + Testing Library
 cd frontend && npm run typecheck # tsc --noEmit
 cd frontend && npm run build     # production-сборка Vite
 ```
@@ -280,6 +280,10 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 ## Безопасность
 
 * JWT (access/refresh, HttpOnly-cookies, ротация, CSRF-защита) — этап 3;
+* резервный режим без cookie (`Authorization: Bearer`, заголовок `X-Auth-Mode: bearer`):
+  нужен для окружений, где браузер блокирует сторонние cookie (iframe-превью);
+  токены живут в `sessionStorage`, CSRF для таких запросов не нужен, так как
+  кастомный заголовок нельзя выставить cross-site формой;
 * Argon2-хеши паролей, rate limit на вход/регистрацию;
 * проверка владельца (`user_id`) для каждого ресурса (защита от IDOR);
 * санитизация Markdown/HTML, строгий CSP, security headers (Nginx + FastAPI);
@@ -348,7 +352,7 @@ docker compose up -d          # backend сам применит alembic upgrade 
 | 9 | Расписание, APScheduler, уведомления | ✅ | API-тесты планировщика |
 | 10 | Статистика, цели, дашборд | ✅ | API-тесты, UI-тесты |
 | 11 | Админ-панель | ✅ | 33 API-теста + 9 UI-тестов |
-| 12 | Тесты, аудит, бэкапы, документация | ✅ | 170 backend + 48 frontend, build, smoke 29/29 |
+| 12 | Тесты, аудит, бэкапы, документация | ✅ | 175 backend + 51 frontend, build, smoke 29/29 |
 
 ### Что проверено в этой среде
 

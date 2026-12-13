@@ -14,13 +14,30 @@ from app.database.repositories import UserRepository
 
 DbDep = Annotated[AsyncSession, Depends(get_db)]
 
+BEARER_PREFIX = "bearer "
+
+
+def get_bearer_token(request: Request) -> str | None:
+    """Access-токен из заголовка `Authorization: Bearer …` (fallback для
+    окружений, где браузер не сохраняет cookie, например iframe-превью)."""
+    header = request.headers.get("Authorization")
+    if not header or not header.lower().startswith(BEARER_PREFIX):
+        return None
+    token = header[len(BEARER_PREFIX):].strip()
+    return token or None
+
+
+def get_request_token(request: Request) -> str | None:
+    """Токен доступа: cookie (основной режим) или заголовок Authorization."""
+    return request.cookies.get(ACCESS_COOKIE) or get_bearer_token(request)
+
 
 async def get_current_user(request: Request, db: DbDep) -> User:
-    """Пользователь из HttpOnly-cookie с access JWT.
+    """Пользователь из HttpOnly-cookie с access JWT или Bearer-заголовка.
 
     Проверяет подпись, срок, тип токена и блокировку аккаунта.
     """
-    raw = request.cookies.get(ACCESS_COOKIE)
+    raw = get_request_token(request)
     if not raw:
         raise UnauthorizedError("Требуется вход в аккаунт.")
     payload = decode_token(raw, "access")
@@ -47,8 +64,8 @@ async def get_current_admin(user: Annotated[User, Depends(get_current_user)]) ->
 
 
 async def get_optional_user(request: Request, db: DbDep) -> User | None:
-    """Пользователь, если кука валидна, иначе None (без ошибок)."""
-    raw = request.cookies.get(ACCESS_COOKIE)
+    """Пользователь, если токен валиден, иначе None (без ошибок)."""
+    raw = get_request_token(request)
     if not raw:
         return None
     payload = decode_token(raw, "access")

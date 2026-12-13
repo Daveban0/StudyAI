@@ -1,5 +1,17 @@
 import { create } from 'zustand';
-import { api, ensureCsrf } from '../api/client';
+import {
+  api,
+  clearAuthTokens,
+  ensureCsrf,
+  loadAuthTokens,
+  setAuthTokens,
+} from '../api/client';
+
+interface AuthResponse {
+  user: AuthUser;
+  access_token?: string | null;
+  refresh_token?: string | null;
+}
 
 export interface AuthUser {
   id: number;
@@ -16,7 +28,7 @@ type AuthStatus = 'loading' | 'authenticated' | 'guest';
 interface AuthState {
   user: AuthUser | null;
   status: AuthStatus;
-  /** Первичная инициализация: CSRF + GET /auth/me */
+  /** Первичная инициализация: токены из sessionStorage + CSRF + GET /auth/me */
   bootstrap: () => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
   register: (name: string, email: string, password: string) => Promise<void>;
@@ -29,6 +41,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   status: 'loading',
 
   bootstrap: async () => {
+    loadAuthTokens();
     try {
       await ensureCsrf();
       const user = await api.get<AuthUser>('/auth/me');
@@ -39,25 +52,30 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   login: async (email, password) => {
-    const res = await api.post<{ user: AuthUser }>('/auth/login', {
+    const res = await api.post<AuthResponse>('/auth/login', {
       email: email.trim().toLowerCase(),
       password,
     });
+    if (res.access_token) setAuthTokens(res.access_token, res.refresh_token ?? null);
     set({ user: res.user, status: 'authenticated' });
   },
 
   register: async (name, email, password) => {
-    await api.post<{ user: AuthUser }>('/auth/register', {
+    const res = await api.post<AuthResponse>('/auth/register', {
       name: name.trim(),
       email: email.trim().toLowerCase(),
       password,
     });
+    // Регистрация сразу авторизует (и cookie, и токен, если cookie заблокированы)
+    if (res.access_token) setAuthTokens(res.access_token, res.refresh_token ?? null);
+    set({ user: res.user, status: 'authenticated' });
   },
 
   logout: async () => {
     try {
       await api.post('/auth/logout');
     } finally {
+      clearAuthTokens();
       set({ user: null, status: 'guest' });
     }
   },

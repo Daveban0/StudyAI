@@ -90,10 +90,17 @@ def create_app() -> FastAPI:
         request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:16]
         request.state.request_id = request_id
 
-        # Проверка CSRF для небезопасных методов API (double-submit cookie)
+        # Проверка CSRF для небезопасных методов API (double-submit cookie).
+        # Исключение — клиенты в bearer-режиме (X-Auth-Mode: bearer):
+        # такой заголовок нельзя выставить cross-site HTML-формой, а браузер
+        # не прикладывает его сам, поэтому CSRF-атака невозможна.
+        bearer_mode = (
+            request.headers.get("X-Auth-Mode", "").strip().lower() == "bearer"
+        )
         if (
             request.method in ("POST", "PUT", "PATCH", "DELETE")
             and request.url.path.startswith(settings.API_V1_PREFIX)
+            and not bearer_mode
         ):
             cookie_val = request.cookies.get(CSRF_COOKIE)
             header_val = request.headers.get(CSRF_HEADER)
@@ -156,7 +163,14 @@ def create_app() -> FastAPI:
         allow_origins=settings.cors_origins_list,
         allow_credentials=True,  # HttpOnly-cookies с JWT
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Content-Type", "X-CSRF-Token", "X-Request-ID"],
+        allow_headers=[
+            "Content-Type",
+            "X-CSRF-Token",
+            "X-Request-ID",
+            # Резервный режим без cookie (iframe-превью, блокировка cookie)
+            "Authorization",
+            "X-Auth-Mode",
+        ],
         expose_headers=["X-Request-ID"],
         max_age=600,
     )

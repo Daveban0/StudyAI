@@ -10,6 +10,61 @@
 
 const API_BASE = '/api/v1';
 
+/**
+ * Резервный режим авторизации без cookie.
+ *
+ * Cookie — основной способ (HttpOnly JWT + CSRF). Но во встроенных окнах
+ * (iframe-превью) браузеры блокируют сторонние cookie, и тогда сессия
+ * не сохраняется. Поэтому клиент всегда просит токены в теле ответа
+ * (`X-Auth-Mode: bearer`) и хранит их в sessionStorage: такой токен
+ * передаётся в `Authorization: Bearer`, а CSRF не нужен, потому что
+ * заголовок нельзя выставить cross-site формой.
+ */
+const TOKEN_KEY = 'sa_access';
+const REFRESH_KEY = 'sa_refresh';
+
+let accessToken: string | null = null;
+let refreshToken: string | null = null;
+
+function readStore(key: string): string | null {
+  try {
+    return window.sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStore(key: string, value: string | null): void {
+  try {
+    if (value) window.sessionStorage.setItem(key, value);
+    else window.sessionStorage.removeItem(key);
+  } catch {
+    /* приватный режим — работаем без сохранения между перезагрузками */
+  }
+}
+
+/** Сохранить пару токенов (после входа/регистрации/refresh). */
+export function setAuthTokens(access: string | null, refresh: string | null): void {
+  accessToken = access;
+  refreshToken = refresh;
+  writeStore(TOKEN_KEY, access);
+  writeStore(REFRESH_KEY, refresh);
+}
+
+/** Загрузить ранее сохранённые токены (вызывается один раз при старте). */
+export function loadAuthTokens(): void {
+  accessToken = readStore(TOKEN_KEY);
+  refreshToken = readStore(REFRESH_KEY);
+}
+
+export function hasAuthToken(): boolean {
+  return Boolean(accessToken);
+}
+
+export function clearAuthTokens(): void {
+  setAuthTokens(null, null);
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code?: string;
@@ -65,10 +120,25 @@ async function tryRefresh(): Promise<boolean> {
       method: 'POST',
       credentials: 'include',
       headers: {
+        'Content-Type': 'application/json',
         'X-CSRF-Token': getCookie('sa_csrf') ?? '',
+        'X-Auth-Mode': 'bearer',
       },
+      body: JSON.stringify({ refresh_token: refreshToken }),
     });
-    return res.ok;
+    if (!res.ok) return false;
+    try {
+      const data = (await res.json()) as {
+        access_token?: string | null;
+        refresh_token?: string | null;
+      };
+      if (data?.access_token) {
+        setAuthTokens(data.access_token, data.refresh_token ?? refreshToken);
+      }
+    } catch {
+      /* ответ без тела — сессия обновлена по cookie */
+    }
+    return true;
   } catch {
     return false;
   }
@@ -93,6 +163,9 @@ async function request<T>(
       credentials: 'include',
       headers: {
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        // Резервный режим: токен в заголовке + отказ от CSRF-куки
+        'X-Auth-Mode': 'bearer',
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
         ...(!isSafe ? { 'X-CSRF-Token': getCookie('sa_csrf') ?? '' } : {}),
         ...headers,
       },
@@ -145,10 +218,13 @@ async function request<T>(
     !path.startsWith('/auth/register') &&
     !path.startsWith('/auth/refresh')
   ) {
-    const refreshed = await tryRefresh();
-    if (refreshed) {
-      return request<T>(method, path, { ...options, _retried: true });
+    if (refreshToken || getCookie('sa_csrf')) {
+      const refreshed = await tryRefresh();
+      if (refreshed) {
+        return request<T>(method, path, { ...options, _retried: true });
+      }
     }
+    clearAuthTokens();
   }
 
   if (!response.ok) {

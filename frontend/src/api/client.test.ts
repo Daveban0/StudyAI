@@ -1,11 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiError, getCookie } from './client';
+import {
+  api,
+  ApiError,
+  clearAuthTokens,
+  getCookie,
+  setAuthTokens,
+} from './client';
 
 function jsonResponse(data: unknown, status = 200) {
   return {
     ok: status >= 200 && status < 300,
     status,
     text: async () => JSON.stringify(data),
+    json: async () => data,
   };
 }
 
@@ -128,6 +135,22 @@ describe('API-клиент', () => {
     await expect(api.post('/auth/login', {})).rejects.toThrow(
       'Неверный email или пароль.',
     );
+  });
+
+  it('в режиме без cookie отправляет Authorization и хранит токены', async () => {
+    setAuthTokens('access-123', 'refresh-456');
+    const fetchMock = vi.fn(async () => jsonResponse({ items: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await api.get('/goals');
+
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const headers = (init.headers ?? {}) as Record<string, string>;
+    expect(headers.Authorization).toBe('Bearer access-123');
+    expect(headers['X-Auth-Mode']).toBe('bearer');
+    expect(window.sessionStorage.getItem('sa_access')).toBe('access-123');
+    clearAuthTokens();
+    expect(window.sessionStorage.getItem('sa_access')).toBeNull();
   });
 
   it('читает куки через getCookie', () => {

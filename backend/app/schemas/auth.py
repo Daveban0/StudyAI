@@ -72,10 +72,24 @@ class UserOut(BaseModel):
 
 
 class AuthResult(BaseModel):
-    """Ответ после регистрации/входа (куки уже установлены)."""
+    """Ответ после регистрации/входа.
+
+    По умолчанию куки уже установлены, а токены в теле не возвращаются.
+    В режиме `X-Auth-Mode: bearer` (окружения без cookie, например
+    iframe-превью) токены возвращаются и передаются в `Authorization`.
+    """
 
     user: UserOut
     message: str = "ok"
+    access_token: str | None = None
+    refresh_token: str | None = None
+    token_type: str = "bearer"
+
+
+class RefreshIn(BaseModel):
+    """Refresh-токен в теле — только для режима без cookie."""
+
+    refresh_token: str | None = Field(default=None, max_length=500)
 
 
 class CsrfOut(BaseModel):

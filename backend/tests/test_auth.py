@@ -260,3 +260,97 @@ def test_jwt_kind_and_tamper() -> None:
 
     expired = create_token(1, "user", "access", expires_delta=timedelta(minutes=-5))
     assert decode_token(expired, "access") is None
+
+
+# ================= Резервный режим без cookie (bearer) =================
+BEARER = {"X-Auth-Mode": "bearer"}
+
+
+def test_bearer_register_returns_tokens_without_csrf(client: TestClient) -> None:
+    """iframe-превью: cookie недоступны — регистрация по заголовку вместо CSRF."""
+    r = client.post(
+        REGISTER_URL,
+        json={"email": "bearer@example.com", "name": "Без Куки", "password": "Parol123"},
+        headers=BEARER,
+    )
+    assert r.status_code == 201, r.text
+    data = r.json()
+    assert data["access_token"]
+    assert data["refresh_token"]
+    assert data["user"]["email"] == "bearer@example.com"
+
+
+def test_bearer_me_with_authorization_header(client: TestClient) -> None:
+    """/auth/me работает по заголовку Authorization, без cookie."""
+    token = client.post(
+        REGISTER_URL,
+        json={"email": "bearer2@example.com", "name": "Без Куки", "password": "Parol123"},
+        headers=BEARER,
+    ).json()["access_token"]
+    client.cookies.clear()
+
+    r = client.get(ME_URL, headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200, r.text
+    assert r.json()["email"] == "bearer2@example.com"
+
+    # Испорченный токен — 401
+    bad = client.get(ME_URL, headers={"Authorization": "Bearer not-a-jwt"})
+    assert bad.status_code == 401
+
+
+def test_bearer_flow_protected_endpoint_and_refresh(client: TestClient) -> None:
+    """Полный цикл без cookie: регистрация → защищённый запрос → refresh."""
+    data = client.post(
+        REGISTER_URL,
+        json={"email": "bearer3@example.com", "name": "Без Куки", "password": "Parol123"},
+        headers=BEARER,
+    ).json()
+    client.cookies.clear()
+    auth = {"Authorization": f"Bearer {data['access_token']}"}
+
+    created = client.post(
+        "/api/v1/goals",
+        json={"title": "Цель без cookie", "target_value": 3},
+        headers={**auth, **BEARER},
+    )
+    assert created.status_code == 201, created.text
+
+    refreshed = client.post(
+        REFRESH_URL,
+        json={"refresh_token": data["refresh_token"]},
+        headers=BEARER,
+    )
+    assert refreshed.status_code == 200, refreshed.text
+    new_access = refreshed.json()["access_token"]
+    assert new_access and new_access != data["access_token"]
+
+    # Старый refresh отозван ротацией (проверяем без cookie — только тело)
+    client.cookies.clear()
+    again = client.post(
+        REFRESH_URL,
+        json={"refresh_token": data["refresh_token"]},
+        headers=BEARER,
+    )
+    assert again.status_code == 401
+
+
+def test_csrf_still_required_without_bearer_header(client: TestClient) -> None:
+    """Обычный режим не ослаблен: без X-Auth-Mode и CSRF-токена — 403."""
+    r = client.post(
+        REGISTER_URL,
+        json={"email": "csrf@example.com", "name": "CSRF", "password": "Parol123"},
+    )
+    assert r.status_code == 403
+    assert r.json()["code"] == "csrf_failed"
+
+
+def test_bearer_mode_does_not_return_tokens_to_cookie_clients(client: TestClient) -> None:
+    """Без заголовка X-Auth-Mode токены в теле не отдаются (только cookie)."""
+    r = client.post(
+        REGISTER_URL,
+        json={"email": "cookie@example.com", "name": "Куки", "password": "Parol123"},
+        headers=csrf_headers(client),
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["access_token"] is None
+    assert r.cookies.get(ACCESS_COOKIE)

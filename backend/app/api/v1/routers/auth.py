@@ -22,12 +22,36 @@ from app.schemas.auth import (
     ChangePasswordIn,
     CsrfOut,
     LoginIn,
+    RefreshIn,
     RegisterIn,
     UserOut,
 )
 from app.services.auth import AuthService
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+BEARER_MODE_HEADER = "X-Auth-Mode"
+
+
+def _bearer_mode(request: Request) -> bool:
+    """Клиент просит вернуть токены в теле (окружение без cookie).
+
+    Заголовок `X-Auth-Mode: bearer` нельзя подделать cross-site HTML-формой,
+    поэтому CSRF-проверка для таких запросов не нужна (см. main.py).
+    """
+    return (request.headers.get(BEARER_MODE_HEADER) or "").strip().lower() == "bearer"
+
+
+def _auth_result(user, message: str, request: Request, access: str, refresh: str) -> AuthResult:
+    """Ответ с токенами только в bearer-режиме (в обычном — куки)."""
+    if _bearer_mode(request):
+        return AuthResult(
+            user=UserOut.model_validate(user),
+            message=message,
+            access_token=access,
+            refresh_token=refresh,
+        )
+    return AuthResult(user=UserOut.model_validate(user), message=message)
 
 
 def _user_agent(request: Request) -> str | None:
@@ -64,7 +88,7 @@ async def register(
         ip_address=get_client_ip(request),
     )
     set_auth_cookies(response, access, refresh)
-    return AuthResult(user=UserOut.model_validate(user), message="Аккаунт создан.")
+    return _auth_result(user, "Аккаунт создан.", request, access, refresh)
 
 
 @router.post("/login", response_model=AuthResult, summary="Вход")
@@ -82,7 +106,7 @@ async def login(
         ip_address=get_client_ip(request),
     )
     set_auth_cookies(response, access, refresh)
-    return AuthResult(user=UserOut.model_validate(user), message="Вход выполнен.")
+    return _auth_result(user, "Вход выполнен.", request, access, refresh)
 
 
 @router.post("/refresh", response_model=AuthResult, summary="Обновление сессии")
@@ -90,9 +114,16 @@ async def refresh_session(
     request: Request,
     response: Response,
     db: DbDep,
+    payload: RefreshIn | None = None,
 ) -> AuthResult:
-    """Ротация refresh-токена: старый отзывается, выпускается новая пара."""
+    """Ротация refresh-токена: старый отзывается, выпускается новая пара.
+
+    Токен берётся из cookie (обычный режим) или из тела запроса
+    (режим без cookie, `X-Auth-Mode: bearer`).
+    """
     raw = request.cookies.get(REFRESH_COOKIE)
+    if not raw and _bearer_mode(request) and payload is not None:
+        raw = payload.refresh_token
     if not raw:
         raise UnauthorizedError("Сессия истекла. Войдите снова.")
     service = AuthService(db)
@@ -102,12 +133,19 @@ async def refresh_session(
         ip_address=get_client_ip(request),
     )
     set_auth_cookies(response, access, refresh_new)
-    return AuthResult(user=UserOut.model_validate(user), message="Сессия обновлена.")
+    return _auth_result(user, "Сессия обновлена.", request, access, refresh_new)
 
 
 @router.post("/logout", summary="Выход")
-async def logout(request: Request, response: Response, db: DbDep) -> dict[str, str]:
+async def logout(
+    request: Request,
+    response: Response,
+    db: DbDep,
+    payload: RefreshIn | None = None,
+) -> dict[str, str]:
     raw = request.cookies.get(REFRESH_COOKIE)
+    if not raw and payload is not None:
+        raw = payload.refresh_token
     service = AuthService(db)
     await service.logout(raw)
     clear_auth_cookies(response)
@@ -136,7 +174,10 @@ async def change_password(
         ip_address=get_client_ip(request),
     )
     set_auth_cookies(response, access, refresh)
-    return AuthResult(
-        user=UserOut.model_validate(updated),
-        message="Пароль изменён. Прежние сессии отозваны.",
+    return _auth_result(
+        updated,
+        "Пароль изменён. Прежние сессии отозваны.",
+        request,
+        access,
+        refresh,
     )
