@@ -50,8 +50,17 @@ class StatsService:
                 func.coalesce(func.sum(UsageStatistic.tasks_solved), 0),
             ).where(UsageStatistic.user_id == self.user.id)
         )
-        ai_total, tests_total, study_seconds, notes_total, tasks_total = (
+        ai_total, tests_total, study_seconds, _notes_usage, tasks_total = (
             usage.one()
+        )
+        notes_total = int(
+            (
+                await self.session.execute(
+                    select(func.count())
+                    .select_from(Note)
+                    .where(Note.user_id == self.user.id)
+                )
+            ).scalar_one()
         )
 
         avg_percent = await self.session.execute(

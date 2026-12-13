@@ -60,6 +60,19 @@ def seed_usage(db, user_id: int, day: date, **kwargs) -> None:  # type: ignore[n
 
 
 # ===================== Статистика =====================
+def test_note_creation_counts_in_stats(client: TestClient) -> None:
+    make_user(client)
+    r = client.post(
+        "/api/v1/notes",
+        json={"title": "Теорема Пифагора", "content": "a² + b² = c²"},
+        headers=csrf_headers(client),
+    )
+    assert r.status_code == 201, r.text
+    data = client.get(STATS_URL).json()
+    assert data["total_notes"] == 1
+    assert data["activity"][-1]["notes_created"] == 1
+
+
 def test_stats_summary_empty(client: TestClient) -> None:
     make_user(client)
     r = client.get(STATS_URL)

@@ -12,6 +12,7 @@ from app.database.repositories import NoteRepository
 from app.services.ai.base import AIMessage
 from app.services.ai.factory import create_provider, get_ai_config
 from app.services.ai.quota import check_and_count_ai_request
+from app.services.stats.daily import bump_usage
 
 logger = logging.getLogger(__name__)
 
@@ -54,9 +55,11 @@ class NoteService:
         title = title.strip()
         if not title:
             raise ValidationAppError("Укажите заголовок конспекта.")
-        return await self.repo.create(
+        note = await self.repo.create(
             self.user.id, title=title, content=content, subject=subject
         )
+        await bump_usage(self.session, self.user.id, notes_created=1)
+        return note
 
     async def update_note(
         self,

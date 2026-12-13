@@ -216,6 +216,12 @@ def test_attempt_scoring_and_review(
     assert review["q2"]["explanation"]  # разбор с объяснением
     assert review["q3"]["correct"] is True
 
+    # Статистика учитывает попытку: тест + решённые задания
+    stats = client.get("/api/v1/stats/summary").json()
+    assert stats["total_tests"] == 1
+    assert stats["total_tasks_solved"] == 2
+    assert stats["activity"][-1]["tests_passed"] == 1
+
 
 def test_attempt_text_answer_normalization(
     client: TestClient, monkeypatch

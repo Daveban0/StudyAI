@@ -1,0 +1,15 @@
+# ============================================================================
+# Study AI — пример расписания резервных копий (crontab -e на сервере).
+#
+# Ежедневно в 03:30 по серверному времени, копии хранятся 14 дней:
+#   30 3 * * * cd /opt/study-ai && BACKUP_DIR=/opt/backups RETENTION_DAYS=14 ./scripts/backup.sh \
+#                >> /var/log/studyai-backup.log 2>&1
+#
+# Проверка восстановления (раз в месяц, на отдельной базе!) — вручную:
+#   ./scripts/restore.sh /opt/backups/studyai-YYYYmmdd-HHMMSS.dump
+#
+# Альтернатива без cron — systemd-timer:
+#   /etc/systemd/system/studyai-backup.service   → ExecStart=/opt/study-ai/scripts/backup.sh
+#   /etc/systemd/system/studyai-backup.timer     → OnCalendar=*-*-* 03:30:00
+#   systemctl enable --now studyai-backup.timer
+# ============================================================================

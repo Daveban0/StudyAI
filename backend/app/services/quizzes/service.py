@@ -27,6 +27,7 @@ from app.schemas.quizzes import (
     QuizPayload,
 )
 from app.services.ai.base import AIMessage
+from app.services.stats.daily import bump_usage
 from app.services.ai.factory import create_provider, get_ai_config
 from app.services.ai.quota import check_and_count_ai_request
 
@@ -339,6 +340,12 @@ class QuizService:
             quiz.status = "completed"
             quiz.completed_at = datetime.now(timezone.utc)
         await self.session.flush()
+        await bump_usage(
+            self.session,
+            self.user.id,
+            tests_passed=1,
+            tasks_solved=correct_count,
+        )
 
         return AttemptOut(
             id=result.id,
