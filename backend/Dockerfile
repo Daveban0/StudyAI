@@ -12,6 +12,11 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+# Шрифт DejaVu для экспорта PDF с кириллицей
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+
 # Непривилегированный пользователь
 RUN useradd --create-home --shell /usr/sbin/nologin appuser
 

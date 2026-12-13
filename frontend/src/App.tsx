@@ -12,6 +12,7 @@ import DashboardPage from './pages/app/DashboardPage';
 import SectionStubPage from './pages/app/SectionStubPage';
 import TutorPage from './pages/app/TutorPage';
 import SolvePage from './pages/app/SolvePage';
+import NotesPage from './pages/app/NotesPage';
 import OnboardingPage from './pages/app/OnboardingPage';
 import SettingsPage from './pages/app/SettingsPage';
 import SubjectsPage from './pages/app/SubjectsPage';
@@ -68,7 +69,7 @@ export default function App() {
         <Route path="tutor" element={<TutorPage />} />
         <Route path="solve" element={<SolvePage />} />
         <Route path="subjects" element={<SubjectsPage />} />
-        <Route path="notes" element={<SectionStubPage title="Конспекты" icon="📝" stage={7} />} />
+        <Route path="notes" element={<NotesPage />} />
         <Route path="tests" element={<SectionStubPage title="Тесты и тренировки" icon="🧠" stage={8} />} />
         <Route path="schedule" element={<SectionStubPage title="Расписание" icon="📅" stage={9} />} />
         <Route path="stats" element={<SectionStubPage title="Статистика" icon="📊" stage={10} />} />

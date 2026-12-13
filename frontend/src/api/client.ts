@@ -150,4 +150,25 @@ export const api = {
     request<T>('PATCH', path, { ...options, body }),
   delete: <T>(path: string, options?: RequestOptions) =>
     request<T>('DELETE', path, options),
+
+  /** Запрос, возвращающий бинарный ответ (например, PDF-экспорт). */
+  async requestBlob(path: string, method: 'GET' | 'POST' = 'GET'): Promise<Blob> {
+    await ensureCsrf();
+    const response = await fetch(`${API_BASE}${path}`, {
+      method,
+      credentials: 'include',
+      headers: { 'X-CSRF-Token': getCookie('sa_csrf') ?? '' },
+    });
+    if (!response.ok) {
+      let detail = 'Не удалось получить файл.';
+      try {
+        const data = (await response.json()) as { detail?: string };
+        if (data?.detail) detail = data.detail;
+      } catch {
+        /* не JSON — оставляем общее сообщение */
+      }
+      throw new ApiError(detail, response.status);
+    }
+    return await response.blob();
+  },
 };

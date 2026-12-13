@@ -1,5 +1,10 @@
 """Репозитории (слой доступа к данным)."""
 from app.database.repositories.base import BaseRepository
+from app.database.repositories.chats import (
+    ChatMessageRepository,
+    ChatSessionRepository,
+)
+from app.database.repositories.notes import NoteRepository
 from app.database.repositories.system import (
     AIProviderSettingRepository,
     ErrorLogRepository,
@@ -15,7 +20,10 @@ from app.database.repositories.users import (
 __all__ = [
     "AIProviderSettingRepository",
     "BaseRepository",
+    "ChatMessageRepository",
+    "ChatSessionRepository",
     "ErrorLogRepository",
+    "NoteRepository",
     "RefreshTokenRepository",
     "SystemSettingRepository",
     "UserRepository",

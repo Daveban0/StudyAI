@@ -48,6 +48,17 @@ export default function TutorPage() {
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
+  // Сохранение ответа ИИ в конспект
+  const [saveNote, setSaveNote] = useState<{ content: string } | null>(null);
+  const [noteList, setNoteList] = useState<
+    { id: number; title: string }[]
+  >([]);
+  const [saveMode, setSaveMode] = useState<'new' | 'existing'>('new');
+  const [noteTitle, setNoteTitle] = useState('');
+  const [noteTarget, setNoteTarget] = useState<number | ''>('');
+  const [noteSubject, setNoteSubject] = useState('');
+  const [savingNote, setSavingNote] = useState(false);
+
   const loadSessions = useCallback(async () => {
     try {
       const items = await api.get<Session[]>('/chats/sessions');
@@ -241,6 +252,62 @@ export default function TutorPage() {
     abortRef.current?.abort();
   };
 
+  const openSaveNote = async (content: string) => {
+    setSaveNote({ content });
+    setSaveMode('new');
+    setNoteTitle('');
+    setNoteTarget('');
+    try {
+      const items = await api.get<{ id: number; title: string }[]>('/notes');
+      setNoteList(items);
+    } catch {
+      setNoteList([]);
+    }
+  };
+
+  const saveToNote = async () => {
+    if (!saveNote || savingNote) return;
+    setSavingNote(true);
+    try {
+      if (saveMode === 'new') {
+        const title =
+          noteTitle.trim() ||
+          `Из чата: ${saveNote.content.slice(0, 40).replace(/\s+/g, ' ')}…`;
+        await api.post(
+          '/notes',
+          {
+            title,
+            content: saveNote.content,
+            subject: noteSubject || null,
+          },
+          {},
+        );
+      } else {
+        if (noteTarget === '') {
+          setNotice({ kind: 'error', text: 'Выберите конспект.' });
+          return;
+        }
+        await api.patch(`/notes/${noteTarget}`, {
+          content: saveNote.content,
+          append: true,
+        });
+      }
+      setSaveNote(null);
+      setNotice({ kind: 'info', text: '📝 Сохранено в конспекты ✓' });
+      setTimeout(
+        () => setNotice((n) => (n?.text?.includes('конспект') ? null : n)),
+        3000,
+      );
+    } catch (err) {
+      setNotice({
+        kind: 'error',
+        text: err instanceof ApiError ? err.message : 'Не удалось сохранить.',
+      });
+    } finally {
+      setSavingNote(false);
+    }
+  };
+
   const copyMessage = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -416,6 +483,13 @@ export default function TutorPage() {
                       >
                         📋 Скопировать
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => void openSaveNote(m.content)}
+                        className="text-xs text-slate-500 hover:text-brand-600 dark:text-slate-400 dark:hover:text-brand-400"
+                      >
+                        📝 В конспекты
+                      </button>
                       {m.model_name && (
                         <span className="text-xs text-slate-400 dark:text-slate-500">
                           {m.model_name}
@@ -448,9 +522,114 @@ export default function TutorPage() {
           </div>
         </div>
 
-        {/* Ввод */}
-        <form
-          onSubmit={send}
+      {/* Модалка «Сохранить в конспекты» */}
+      {saveNote && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Сохранить в конспекты"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setSaveNote(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl dark:bg-slate-900"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
+              📝 Сохранить в конспекты
+            </h2>
+            <div className="mt-3 space-y-3 text-sm">
+              <label className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  checked={saveMode === 'new'}
+                  onChange={() => setSaveMode('new')}
+                />
+                В новый конспект
+              </label>
+              {saveMode === 'new' && (
+                <>
+                  <label htmlFor="sn-title" className="label">Заголовок</label>
+                  <input
+                    id="sn-title"
+                    className="input"
+                    value={noteTitle}
+                    onChange={(e) => setNoteTitle(e.target.value)}
+                    placeholder="Заголовок (или из первых слов)"
+                    maxLength={200}
+                  />
+                  <label htmlFor="sn-subject" className="label">Предмет</label>
+                  <select
+                    id="sn-subject"
+                    className="input capitalize"
+                    value={noteSubject}
+                    onChange={(e) => setNoteSubject(e.target.value)}
+                  >
+                    <option value="">Без предмета</option>
+                    {SUBJECTS.map((s) => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </select>
+                </>
+              )}
+              <label className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  checked={saveMode === 'existing'}
+                  onChange={() => setSaveMode('existing')}
+                />
+                Добавить в существующий
+              </label>
+              {saveMode === 'existing' && (
+                <>
+                  <label htmlFor="sn-target" className="label">Конспект</label>
+                  <select
+                    id="sn-target"
+                    className="input"
+                    value={noteTarget}
+                    onChange={(e) =>
+                      setNoteTarget(e.target.value ? Number(e.target.value) : '')
+                    }
+                  >
+                    <option value="">— выберите —</option>
+                    {noteList.map((n) => (
+                      <option key={n.id} value={n.id}>
+                        {n.title}
+                      </option>
+                    ))}
+                  </select>
+                  {noteList.length === 0 && (
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Конспектов пока нет — создайте новый.
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setSaveNote(null)}
+              >
+                Отмена
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => void saveToNote()}
+                disabled={savingNote}
+              >
+                {savingNote ? 'Сохранение…' : 'Сохранить'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Ввод */}
+      <form
+        onSubmit={send}
           className="border-t border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900"
         >
           <div className="mx-auto flex max-w-3xl items-end gap-2">
