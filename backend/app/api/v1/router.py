@@ -3,13 +3,13 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app.api.v1.routers import auth, health, users
+from app.api.v1.routers import auth, chats, health, users
 
 api_router = APIRouter()
 api_router.include_router(health.router, tags=["health"])
 api_router.include_router(auth.router)
 api_router.include_router(users.router)
-# Этап 5: chats (ИИ-репетитор)
+api_router.include_router(chats.router)
 # Этап 6: uploads (фото/PDF)
 # Этап 7: notes
 # Этап 8: tests

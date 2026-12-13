@@ -10,6 +10,7 @@ import NotFoundPage from './pages/NotFoundPage';
 import ForbiddenPage from './pages/ForbiddenPage';
 import DashboardPage from './pages/app/DashboardPage';
 import SectionStubPage from './pages/app/SectionStubPage';
+import TutorPage from './pages/app/TutorPage';
 import OnboardingPage from './pages/app/OnboardingPage';
 import SettingsPage from './pages/app/SettingsPage';
 import SubjectsPage from './pages/app/SubjectsPage';
@@ -63,7 +64,7 @@ export default function App() {
         }
       >
         <Route index element={<DashboardPage />} />
-        <Route path="tutor" element={<SectionStubPage title="ИИ-репетитор" icon="🤖" stage={5} />} />
+        <Route path="tutor" element={<TutorPage />} />
         <Route path="solve" element={<SectionStubPage title="Решить по фото / файлу" icon="📸" stage={6} />} />
         <Route path="subjects" element={<SubjectsPage />} />
         <Route path="notes" element={<SectionStubPage title="Конспекты" icon="📝" stage={7} />} />

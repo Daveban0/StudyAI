@@ -29,6 +29,10 @@ os.environ.pop("AI_VISION_PROVIDER", None)
 os.environ.pop("AI_VISION_API_KEY", None)
 os.environ.pop("AI_VISION_BASE_URL", None)
 os.environ["REDIS_URL"] = "redis://127.0.0.1:6399/9"  # боевой Redis недоступен в тестах
+# Fernet-ключ для шифрования API-ключей в БД (тестовый)
+from cryptography.fernet import Fernet  # noqa: E402
+
+os.environ["ENCRYPTION_KEY"] = Fernet.generate_key().decode()
 
 # ================== Настоящий PostgreSQL для тестов ==================
 import pgserver  # noqa: E402

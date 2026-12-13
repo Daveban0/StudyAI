@@ -18,3 +18,8 @@ class Base(DeclarativeBase):
     """Базовый класс ORM-моделей."""
 
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
+
+    # server_default/onupdate-значения (created_at, updated_at) подтягиваются
+    # сразу при flush (RETURNING) — без отложенной загрузки, которая
+    # недопустима в асинхронном контексте (MissingGreenlet).
+    __mapper_args__ = {"eager_defaults": True}
