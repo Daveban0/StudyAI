@@ -67,6 +67,12 @@ export default function OnboardingPage() {
       }
       navigate('/app', { replace: true });
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        // Сессия потеряна (браузер не сохранил cookie/токен) — на форму входа,
+        // но профиль не теряем: значения формы остаются у пользователя в полях.
+        navigate('/login', { replace: true });
+        return;
+      }
       setError(
         err instanceof ApiError
           ? err.message

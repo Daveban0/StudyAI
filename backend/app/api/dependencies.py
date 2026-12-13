@@ -1,6 +1,8 @@
 """Общие FastAPI-зависимости: текущий пользователь, роли, проверки владельца."""
 from __future__ import annotations
 
+import logging
+
 from typing import Annotated
 
 from fastapi import Depends, Request
@@ -11,6 +13,8 @@ from app.core.security import ACCESS_COOKIE, decode_token
 from app.database.models import User
 from app.database.session import get_db
 from app.database.repositories import UserRepository
+
+logger = logging.getLogger("app")
 
 DbDep = Annotated[AsyncSession, Depends(get_db)]
 
@@ -39,6 +43,13 @@ async def get_current_user(request: Request, db: DbDep) -> User:
     """
     raw = get_request_token(request)
     if not raw:
+        # Диагностика для разбора проблем с cookie в iframe/превью
+        logger.warning(
+            "Нет токена доступа: cookie=%s bearer=%s путь=%s",
+            bool(request.cookies.get(ACCESS_COOKIE)),
+            bool(get_bearer_token(request)),
+            request.url.path,
+        )
         raise UnauthorizedError("Требуется вход в аккаунт.")
     payload = decode_token(raw, "access")
     if payload is None:

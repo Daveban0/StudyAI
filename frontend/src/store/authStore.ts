@@ -84,3 +84,11 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ user, status: user ? 'authenticated' : 'guest' });
   },
 }));
+
+// Глобальный сигнал от API-клиента: обновить сессию не удалось.
+// Сбрасываем пользователя в «гость», и guard сам уводит на /login.
+if (typeof window !== 'undefined') {
+  window.addEventListener('sa:unauthorized', () => {
+    useAuthStore.setState({ user: null, status: 'guest' });
+  });
+}

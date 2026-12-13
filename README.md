@@ -280,10 +280,11 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 ## Безопасность
 
 * JWT (access/refresh, HttpOnly-cookies, ротация, CSRF-защита) — этап 3;
-* резервный режим без cookie (`Authorization: Bearer`, заголовок `X-Auth-Mode: bearer`):
-  нужен для окружений, где браузер блокирует сторонние cookie (iframe-превью);
-  токены живут в `sessionStorage`, CSRF для таких запросов не нужен, так как
-  кастомный заголовок нельзя выставить cross-site формой;
+* резервный режим без cookie: `/auth/*` возвращает `access_token`/`refresh_token`
+  в теле ответа, клиент хранит их в `localStorage` (fallback `sessionStorage`)
+  и отправляет `Authorization: Bearer …`. Нужно для окружений, где браузер
+  блокирует cookie внутри iframe (превью). CSRF для таких запросов не нужен:
+  кастомный заголовок `X-Auth-Mode: bearer` нельзя выставить cross-site формой;
 * Argon2-хеши паролей, rate limit на вход/регистрацию;
 * проверка владельца (`user_id`) для каждого ресурса (защита от IDOR);
 * санитизация Markdown/HTML, строгий CSP, security headers (Nginx + FastAPI);

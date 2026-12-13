@@ -26,20 +26,47 @@ const REFRESH_KEY = 'sa_refresh';
 let accessToken: string | null = null;
 let refreshToken: string | null = null;
 
-function readStore(key: string): string | null {
+/**
+ * Хранилища перебираются от самого долговечного:
+ * localStorage → sessionStorage → память процесса (переменные выше).
+ * В iframe браузер иногда запрещает оба Storage-объекта, тогда сессия
+ * живёт до перезагрузки страницы, но не ломает текущую работу.
+ */
+function storages(): Storage[] {
+  const list: Storage[] = [];
   try {
-    return window.sessionStorage.getItem(key);
+    if (window.localStorage) list.push(window.localStorage);
   } catch {
-    return null;
+    /* Storage запрещён политикой браузера */
   }
+  try {
+    if (window.sessionStorage) list.push(window.sessionStorage);
+  } catch {
+    /* см. выше */
+  }
+  return list;
+}
+
+function readStore(key: string): string | null {
+  for (const store of storages()) {
+    try {
+      const value = store.getItem(key);
+      if (value) return value;
+    } catch {
+      /* игнорируем и пробуем следующее хранилище */
+    }
+  }
+  return null;
 }
 
 function writeStore(key: string, value: string | null): void {
-  try {
-    if (value) window.sessionStorage.setItem(key, value);
-    else window.sessionStorage.removeItem(key);
-  } catch {
-    /* приватный режим — работаем без сохранения между перезагрузками */
+  for (const store of storages()) {
+    try {
+      if (value) store.setItem(key, value);
+      else store.removeItem(key);
+    } catch {
+      /* переполнение/запрет — пробуем следующее хранилище */
+    }
   }
 }
 
@@ -224,7 +251,11 @@ async function request<T>(
         return request<T>(method, path, { ...options, _retried: true });
       }
     }
+    // Сессия окончательно потеряна: чистим токены и сообщаем приложению,
+    // чтобы оно вернуло пользователя на форму входа, а не оставляло
+    // «мёртвую» страницу с ошибкой.
     clearAuthTokens();
+    window.dispatchEvent(new Event('sa:unauthorized'));
   }
 
   if (!response.ok) {

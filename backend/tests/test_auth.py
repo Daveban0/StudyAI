@@ -344,13 +344,15 @@ def test_csrf_still_required_without_bearer_header(client: TestClient) -> None:
     assert r.json()["code"] == "csrf_failed"
 
 
-def test_bearer_mode_does_not_return_tokens_to_cookie_clients(client: TestClient) -> None:
-    """Без заголовка X-Auth-Mode токены в теле не отдаются (только cookie)."""
+def test_cookie_client_gets_both_cookies_and_tokens(client: TestClient) -> None:
+    """Обычный клиент получает HttpOnly-куки И токены в теле (страховка)."""
     r = client.post(
         REGISTER_URL,
         json={"email": "cookie@example.com", "name": "Куки", "password": "Parol123"},
         headers=csrf_headers(client),
     )
     assert r.status_code == 201, r.text
-    assert r.json()["access_token"] is None
     assert r.cookies.get(ACCESS_COOKIE)
+    assert r.cookies.get(REFRESH_COOKIE)
+    assert r.json()["access_token"]
+    assert r.json()["token_type"] == "bearer"

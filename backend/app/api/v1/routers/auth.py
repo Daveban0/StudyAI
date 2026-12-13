@@ -43,15 +43,21 @@ def _bearer_mode(request: Request) -> bool:
 
 
 def _auth_result(user, message: str, request: Request, access: str, refresh: str) -> AuthResult:
-    """Ответ с токенами только в bearer-режиме (в обычном — куки)."""
-    if _bearer_mode(request):
-        return AuthResult(
-            user=UserOut.model_validate(user),
-            message=message,
-            access_token=access,
-            refresh_token=refresh,
-        )
-    return AuthResult(user=UserOut.model_validate(user), message=message)
+    """Ответ всегда содержит токены, а куки выставляются дополнительно.
+
+    Почему всегда: клиент может оказаться в окружении, где браузер выбросил
+    и cookie, и заголовок (iframe-превью, жёсткая блокировка сторонних cookie).
+    Тогда единственный способ продолжить работу — взять токен из тела ответа
+    и слать его в `Authorization`. Отдавать токен своему же клиенту по HTTPS
+    безопасно: ответ доступен только тому же origin (CORS закрыт), а куки
+    остаются основным, более защищённым способом (HttpOnly, CSRF).
+    """
+    return AuthResult(
+        user=UserOut.model_validate(user),
+        message=message,
+        access_token=access,
+        refresh_token=refresh,
+    )
 
 
 def _user_agent(request: Request) -> str | None:
@@ -122,7 +128,7 @@ async def refresh_session(
     (режим без cookie, `X-Auth-Mode: bearer`).
     """
     raw = request.cookies.get(REFRESH_COOKIE)
-    if not raw and _bearer_mode(request) and payload is not None:
+    if not raw and payload is not None:
         raw = payload.refresh_token
     if not raw:
         raise UnauthorizedError("Сессия истекла. Войдите снова.")
