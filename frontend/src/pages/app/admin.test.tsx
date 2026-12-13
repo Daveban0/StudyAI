@@ -127,7 +127,7 @@ describe('Админ-панель', () => {
     await screen.findByText('34');
     fireEvent.click(screen.getByRole('tab', { name: /ии-провайдер/i }));
     await screen.findByDisplayValue('llama-3.3-70b-versatile');
-    fireEvent.change(screen.getByLabelText(/api-ключ/i), {
+    fireEvent.change(screen.getByLabelText(/ключ \(вручную\)/i), {
       target: { value: 'sk-new-key-111111' },
     });
     fireEvent.click(screen.getByRole('button', { name: /^сохранить$/i }));
@@ -139,6 +139,49 @@ describe('Админ-панель', () => {
     const body = JSON.parse(String(putCall?.[1]?.body));
     expect(body.api_key).toBe('sk-new-key-111111');
     expect(body.model).toBe('llama-3.3-70b-versatile');
+  });
+
+  it('подключает ИИ по одному ключу без выбора модели', async () => {
+    const connected = { ...aiSettings, source: 'db', use_env: false, model: 'llama-3.3-70b-versatile' };
+    const fetchMock = mockFetch({
+      'GET /api/v1/admin/overview': { status: 200, body: overview },
+      'GET /api/v1/admin/ai-settings/chat': { status: 200, body: aiSettings },
+      'POST /api/v1/admin/ai-settings/chat/connect': {
+        status: 200,
+        body: {
+          ok: true,
+          provider: 'openai_compatible',
+          provider_label: 'Groq',
+          model: 'llama-3.3-70b-versatile',
+          base_url: 'https://api.groq.com/openai/v1',
+          latency_ms: 180,
+          error: null,
+          settings: connected,
+        },
+      },
+    });
+    render(
+      <MemoryRouter>
+        <AdminPage />
+      </MemoryRouter>,
+    );
+    await screen.findByText('34');
+    fireEvent.click(screen.getByRole('tab', { name: /ии-провайдер/i }));
+
+    // Главный путь: одно поле ключа и одна кнопка, никакого выбора модели
+    const keyInput = await screen.findByLabelText(/^api-ключ$/i);
+    fireEvent.change(keyInput, { target: { value: 'gsk_test-key-123456' } });
+    fireEvent.click(screen.getByRole('button', { name: /^подключить$/i }));
+
+    expect(await screen.findByText(/подключено: groq/i)).toBeInTheDocument();
+    const connectCall = fetchMock.mock.calls.find(([url, init]) =>
+      String(url).includes('/ai-settings/chat/connect') && init?.method === 'POST',
+    );
+    expect(connectCall).toBeTruthy();
+    // В запрос уходит только ключ — провайдер и модель определяет сервер
+    expect(JSON.parse(String(connectCall?.[1]?.body))).toEqual({
+      api_key: 'gsk_test-key-123456',
+    });
   });
 
   it('показывает результат проверки соединения', async () => {

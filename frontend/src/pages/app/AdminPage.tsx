@@ -21,6 +21,17 @@ interface AiSettings {
   env: Record<string, string | number | boolean>;
 }
 
+interface ConnectResult {
+  ok: boolean;
+  provider: string;
+  provider_label: string;
+  model: string;
+  base_url: string;
+  latency_ms: number;
+  error: string | null;
+  settings: AiSettings;
+}
+
 interface TestResult {
   ok: boolean;
   provider: string;
@@ -273,6 +284,12 @@ function parseHeaders(raw: string): Record<string, string> {
   return out;
 }
 
+const PROVIDER_LABELS: Record<string, string> = {
+  openai_compatible: 'OpenAI-совместимый (OpenAI, Groq, OpenRouter, DeepSeek…)',
+  gemini: 'Google Gemini',
+  anthropic: 'Anthropic Claude',
+};
+
 function AiTab() {
   const [scope, setScope] = useState<Scope>('chat');
   const [settings, setSettings] = useState<AiSettings | null>(null);
@@ -282,6 +299,9 @@ function AiTab() {
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [test, setTest] = useState<TestResult | null>(null);
+  const [mainKey, setMainKey] = useState('');
+  const [connecting, setConnecting] = useState(false);
+  const [connectResult, setConnectResult] = useState<ConnectResult | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -312,6 +332,39 @@ function AiTab() {
     max_tokens: Number(form.max_tokens) || 2048,
     extra_headers: parseHeaders(form.headers),
   });
+
+  const connectByKey = async (e: FormEvent) => {
+    e.preventDefault();
+    if (connecting) return;
+    const key = mainKey.trim();
+    if (!key) {
+      setError('Вставьте API-ключ провайдера.');
+      return;
+    }
+    setConnecting(true);
+    setError(null);
+    setNotice(null);
+    setConnectResult(null);
+    try {
+      const data = await api.post<ConnectResult>(
+        '/admin/ai-settings/chat/connect',
+        { api_key: key },
+      );
+      setConnectResult(data);
+      if (data.ok) {
+        setMainKey('');
+        setSettings(data.settings);
+        setForm(toForm(data.settings));
+        setNotice(
+          `Готово: ${data.provider_label} · ${data.model}. Ключ сохранён зашифрованным.`,
+        );
+      }
+    } catch (err) {
+      setError(errorText(err, 'Не удалось подключить ключ.'));
+    } finally {
+      setConnecting(false);
+    }
+  };
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
@@ -365,41 +418,6 @@ function AiTab() {
 
   return (
     <div className="space-y-4">
-      <div className="flex gap-2">
-        {(['chat', 'vision'] as Scope[]).map((s) => (
-          <button
-            key={s}
-            type="button"
-            onClick={() => setScope(s)}
-            className={`rounded-lg px-3 py-1.5 text-sm font-medium ${
-              scope === s
-                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
-                : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
-            }`}
-          >
-            {s === 'chat' ? 'Текстовая модель (chat)' : 'Модель для фото (vision)'}
-          </button>
-        ))}
-      </div>
-
-      <div className="card text-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-slate-600 dark:text-slate-300">
-            Источник настроек:{' '}
-            <strong>{settings.source === 'db' ? 'база данных (админка)' : '.env'}</strong>
-          </span>
-          <span className="text-slate-500 dark:text-slate-400">
-            Ключ: {settings.api_key_configured ? settings.api_key_masked : 'не задан'}
-          </span>
-        </div>
-        {settings.use_env && (
-          <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-            Значения из .env: провайдер {String(settings.env.provider)}, модель{' '}
-            {String(settings.env.model) || '—'}, base URL {String(settings.env.base_url) || '—'}
-          </p>
-        )}
-      </div>
-
       {error && <ErrorBox text={error} />}
       {notice && (
         <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300">
@@ -407,122 +425,223 @@ function AiTab() {
         </div>
       )}
 
-      <form onSubmit={save} className="card space-y-3">
-        <div>
-          <label htmlFor="ai-provider" className="label">Провайдер</label>
-          <select
-            id="ai-provider"
-            className="input"
-            value={form.provider}
-            onChange={(e) => setForm({ ...form, provider: e.target.value })}
+      {/* Главное: один ключ — всё остальное определится само */}
+      <div className="card space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-semibold">Подключение ИИ</h3>
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+              settings.api_key_configured
+                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+            }`}
           >
-            {PROVIDERS.map((p) => (
-              <option key={p.value} value={p.value}>{p.label}</option>
-            ))}
-          </select>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label htmlFor="ai-base" className="label">Base URL</label>
-            <input
-              id="ai-base"
-              className="input"
-              value={form.base_url}
-              onChange={(e) => setForm({ ...form, base_url: e.target.value })}
-              placeholder="https://api.groq.com/openai/v1"
-            />
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Публичный http(s)-адрес. Локальные и приватные адреса запрещены.
-            </p>
-          </div>
-          <div>
-            <label htmlFor="ai-model" className="label">Модель</label>
-            <input
-              id="ai-model"
-              className="input"
-              value={form.model}
-              onChange={(e) => setForm({ ...form, model: e.target.value })}
-              placeholder="llama-3.3-70b-versatile"
-              required
-            />
-          </div>
-        </div>
-        <div>
-          <label htmlFor="ai-key" className="label">API-ключ</label>
-          <input
-            id="ai-key"
-            type="password"
-            autoComplete="new-password"
-            className="input"
-            value={form.api_key}
-            onChange={(e) => setForm({ ...form, api_key: e.target.value })}
-            placeholder={settings.api_key_configured ? 'Оставьте пустым, чтобы не менять' : 'Вставьте ключ'}
-          />
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Хранится зашифрованным (ENCRYPTION_KEY). На frontend ключ не передаётся.
-          </p>
-        </div>
-        <div className="grid grid-cols-3 gap-3">
-          <div>
-            <label htmlFor="ai-timeout" className="label">Таймаут, сек</label>
-            <input
-              id="ai-timeout"
-              type="number"
-              min={1}
-              max={300}
-              className="input"
-              value={form.timeout}
-              onChange={(e) => setForm({ ...form, timeout: e.target.value })}
-            />
-          </div>
-          <div>
-            <label htmlFor="ai-temp" className="label">Температура</label>
-            <input
-              id="ai-temp"
-              type="number"
-              min={0}
-              max={2}
-              step="0.1"
-              className="input"
-              value={form.temperature}
-              onChange={(e) => setForm({ ...form, temperature: e.target.value })}
-            />
-          </div>
-          <div>
-            <label htmlFor="ai-max" className="label">Max tokens</label>
-            <input
-              id="ai-max"
-              type="number"
-              min={1}
-              className="input"
-              value={form.max_tokens}
-              onChange={(e) => setForm({ ...form, max_tokens: e.target.value })}
-            />
-          </div>
-        </div>
-        <div>
-          <label htmlFor="ai-headers" className="label">Доп. заголовки (JSON, необязательно)</label>
-          <textarea
-            id="ai-headers"
-            className="input min-h-[4rem] font-mono text-xs"
-            value={form.headers}
-            onChange={(e) => setForm({ ...form, headers: e.target.value })}
-            placeholder={'{\n  "HTTP-Referer": "https://study.ai"\n}'}
-          />
+            {settings.api_key_configured ? 'ключ подключён' : 'ключ не задан'}
+          </span>
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          <button type="submit" className="btn-primary" disabled={saving}>
-            {saving ? 'Сохранение…' : 'Сохранить'}
-          </button>
-          <button type="button" className="btn-secondary" onClick={() => void runTest()} disabled={testing}>
-            {testing ? 'Проверка…' : 'Проверить соединение'}
-          </button>
-          <button type="button" className="btn-secondary" onClick={() => void reset()}>
-            Сбросить к .env
-          </button>
+        <p className="text-sm text-slate-600 dark:text-slate-300">
+          Провайдер: <strong>{PROVIDER_LABELS[settings.provider] ?? settings.provider}</strong>
+          {' · '}модель: <strong>{settings.model || '—'}</strong>
+          {settings.api_key_configured && settings.api_key_masked && (
+            <>
+              {' · '}ключ: <span className="font-mono text-xs">{settings.api_key_masked}</span>
+            </>
+          )}
+        </p>
+
+        <form onSubmit={(e) => void connectByKey(e)} className="space-y-2">
+          <label htmlFor="ai-key" className="label">API-ключ</label>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <input
+              id="ai-key"
+              type="password"
+              autoComplete="new-password"
+              className="input flex-1"
+              value={mainKey}
+              onChange={(e) => setMainKey(e.target.value)}
+              placeholder="Вставьте ключ — остальное настроится само"
+            />
+            <button type="submit" className="btn-primary sm:w-auto" disabled={connecting}>
+              {connecting ? 'Проверяем ключ…' : 'Подключить'}
+            </button>
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Подходят ключи Gemini (AIza…), Groq (gsk_…), OpenRouter (sk-or-…),
+            OpenAI (sk-…), Anthropic (sk-ant-…), xAI (xai-…). Провайдер, адрес API и
+            модели для текста и фото определяются автоматически — выбирать ничего не нужно.
+            Ключ хранится в БД зашифрованным и никогда не попадает в браузер.
+          </p>
+        </form>
+
+        {connectResult && (
+          <div
+            role="status"
+            className={`rounded-lg border px-3 py-2 text-sm ${
+              connectResult.ok
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300'
+                : 'border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300'
+            }`}
+          >
+            {connectResult.ok ? (
+              <>
+                ✓ Подключено: {connectResult.provider_label} · {connectResult.model}
+                {' '}({connectResult.latency_ms} мс)
+              </>
+            ) : (
+              <>
+                ✕ Ключ не принят. {connectResult.error}
+                {' '}Проверьте, что ключ действует и у аккаунта есть доступ к модели.
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Ручная настройка — для нестандартных провайдеров */}
+      <details className="card">
+        <summary className="cursor-pointer text-sm font-medium">
+          Расширенные настройки (провайдер, адрес API, модель)
+        </summary>
+
+        <div className="mt-3 flex gap-2">
+          {(['chat', 'vision'] as Scope[]).map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => setScope(s)}
+              className={`rounded-lg px-3 py-1.5 text-sm font-medium ${
+                scope === s
+                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                  : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+              }`}
+            >
+              {s === 'chat' ? 'Текстовая модель (chat)' : 'Модель для фото (vision)'}
+            </button>
+          ))}
         </div>
-      </form>
+
+        <div className="mt-3 text-xs text-slate-500 dark:text-slate-400">
+          Источник настроек:{' '}
+          <strong>{settings.source === 'db' ? 'база данных (админка)' : '.env'}</strong>
+          {settings.use_env && (
+            <>
+              {' '}· из .env: провайдер {String(settings.env.provider)}, модель{' '}
+              {String(settings.env.model) || '—'}
+            </>
+          )}
+        </div>
+
+        <form onSubmit={save} className="mt-3 space-y-3">
+          <div>
+            <label htmlFor="ai-provider" className="label">Провайдер</label>
+            <select
+              id="ai-provider"
+              className="input"
+              value={form.provider}
+              onChange={(e) => setForm({ ...form, provider: e.target.value })}
+            >
+              {PROVIDERS.map((p) => (
+                <option key={p.value} value={p.value}>{p.label}</option>
+              ))}
+            </select>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="ai-base" className="label">Base URL</label>
+              <input
+                id="ai-base"
+                className="input"
+                value={form.base_url}
+                onChange={(e) => setForm({ ...form, base_url: e.target.value })}
+                placeholder="https://api.groq.com/openai/v1"
+              />
+            </div>
+            <div>
+              <label htmlFor="ai-model" className="label">Модель</label>
+              <input
+                id="ai-model"
+                className="input"
+                value={form.model}
+                onChange={(e) => setForm({ ...form, model: e.target.value })}
+                placeholder="llama-3.3-70b-versatile"
+              />
+            </div>
+          </div>
+          <div>
+            <label htmlFor="ai-key-manual" className="label">Ключ (вручную)</label>
+            <input
+              id="ai-key-manual"
+              type="password"
+              autoComplete="new-password"
+              className="input"
+              value={form.api_key}
+              onChange={(e) => setForm({ ...form, api_key: e.target.value })}
+              placeholder={settings.api_key_configured ? 'Оставьте пустым, чтобы не менять' : 'Вставьте ключ'}
+            />
+          </div>
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label htmlFor="ai-timeout" className="label">Таймаут, сек</label>
+              <input
+                id="ai-timeout"
+                type="number"
+                min={1}
+                max={300}
+                className="input"
+                value={form.timeout}
+                onChange={(e) => setForm({ ...form, timeout: e.target.value })}
+              />
+            </div>
+            <div>
+              <label htmlFor="ai-temp" className="label">Температура</label>
+              <input
+                id="ai-temp"
+                type="number"
+                min={0}
+                max={2}
+                step="0.1"
+                className="input"
+                value={form.temperature}
+                onChange={(e) => setForm({ ...form, temperature: e.target.value })}
+              />
+            </div>
+            <div>
+              <label htmlFor="ai-max" className="label">Max tokens</label>
+              <input
+                id="ai-max"
+                type="number"
+                min={1}
+                className="input"
+                value={form.max_tokens}
+                onChange={(e) => setForm({ ...form, max_tokens: e.target.value })}
+              />
+            </div>
+          </div>
+          <div>
+            <label htmlFor="ai-headers" className="label">Доп. заголовки (JSON, необязательно)</label>
+            <textarea
+              id="ai-headers"
+              className="input min-h-[4rem] font-mono text-xs"
+              value={form.headers}
+              onChange={(e) => setForm({ ...form, headers: e.target.value })}
+              placeholder={'{\n  "HTTP-Referer": "https://study.ai"\n}'}
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button type="submit" className="btn-primary" disabled={saving}>
+              {saving ? 'Сохранение…' : 'Сохранить'}
+            </button>
+            <button type="button" className="btn-secondary" onClick={() => void runTest()} disabled={testing}>
+              {testing ? 'Проверка…' : 'Проверить соединение'}
+            </button>
+            <button type="button" className="btn-secondary" onClick={() => void reset()}>
+              Сбросить к .env
+            </button>
+          </div>
+        </form>
+      </details>
 
       {test && (
         <div
