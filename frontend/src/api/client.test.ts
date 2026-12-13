@@ -45,6 +45,56 @@ describe('API-клиент', () => {
     expect(headers['X-CSRF-Token']).toBeUndefined();
   });
 
+  it('при 403 csrf_failed обновляет токен и повторяет запрос один раз', async () => {
+    document.cookie = 'sa_csrf=stale-token; path=/';
+    let posts = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/auth/csrf')) {
+        // Сервер выдаёт новый токен
+        document.cookie = 'sa_csrf=fresh-token; path=/';
+        return jsonResponse({ csrf_token: 'fresh-token' });
+      }
+      posts += 1;
+      return posts === 1
+        ? jsonResponse({ detail: 'Недействительный CSRF-токен', code: 'csrf_failed' }, 403)
+        : jsonResponse({ ok: true });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await api.post<{ ok: boolean }>('/auth/register', { email: 'a@b.c' });
+
+    expect(res.ok).toBe(true);
+    expect(posts).toBe(2);
+    const retryCall = fetchMock.mock.calls.filter(([u]) =>
+      String(u).includes('/auth/register'),
+    )[1] as unknown as [string, RequestInit];
+    expect((retryCall[1].headers as Record<string, string>)['X-CSRF-Token']).toBe(
+      'fresh-token',
+    );
+  });
+
+  it('если браузер не сохраняет cookie — понятная ошибка вместо «обновите страницу»', async () => {
+    // Браузер блокирует сторонние cookie: после /auth/csrf куки нет
+    document.cookie = 'sa_csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).includes('/auth/csrf')) return jsonResponse({});
+        return jsonResponse(
+          { detail: 'Недействительный CSRF-токен.', code: 'csrf_failed' },
+          403,
+        );
+      }),
+    );
+
+    await expect(api.post('/auth/register', { email: 'a@b.c' })).rejects.toMatchObject({
+      status: 403,
+      code: 'csrf_cookie_blocked',
+    });
+    await expect(api.post('/auth/register', {})).rejects.toThrow(/отдельной вкладке/i);
+  });
+
   it('при 401 пытается обновить сессию и повторяет запрос', async () => {
     document.cookie = 'sa_csrf=csrf-value; path=/';
     const fetchMock = vi

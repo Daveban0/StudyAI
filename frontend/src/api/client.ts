@@ -39,14 +39,23 @@ export function getCookie(name: string): string | null {
   return match ? decodeURIComponent(match[1]) : null;
 }
 
-/** Гарантирует наличие CSRF-куки (вызывает GET /auth/csrf при её отсутствии). */
-export async function ensureCsrf(): Promise<void> {
-  if (getCookie('sa_csrf')) return;
+/** Гарантирует наличие CSRF-куки (вызывает GET /auth/csrf при её отсутствии).
+ *
+ * `force=true` — принудительно запросить новый токен (после ошибки csrf_failed).
+ * Возвращает итоговое значение куки (null, если браузер её не сохранил —
+ * например, при блокировке сторонних cookie внутри iframe).
+ */
+export async function ensureCsrf(force = false): Promise<string | null> {
+  if (!force && getCookie('sa_csrf')) return getCookie('sa_csrf');
   try {
-    await fetch(`${API_BASE}/auth/csrf`, { credentials: 'include' });
+    await fetch(`${API_BASE}/auth/csrf?ts=${Date.now()}`, {
+      credentials: 'include',
+      cache: 'no-store',
+    });
   } catch {
     /* сеть недоступна — запрос всё равно уйдёт и получит понятную ошибку */
   }
+  return getCookie('sa_csrf');
 }
 
 async function tryRefresh(): Promise<boolean> {
@@ -98,6 +107,36 @@ async function request<T>(
     );
   }
 
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  const text = await response.text();
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+  }
+  const code = (data as { code?: string } | null)?.code;
+
+  // CSRF: токен мог устареть/не сохраниться — обновляем и повторяем один раз
+  if (response.status === 403 && !isSafe && !_retried && code === 'csrf_failed') {
+    const token = await ensureCsrf(true);
+    if (token) {
+      return request<T>(method, path, { ...options, _retried: true });
+    }
+    throw new ApiError(
+      'Браузер не сохраняет cookie сайта (заблокированы сторонние cookie ' +
+        'внутри встроенного окна). Откройте сайт в отдельной вкладке и ' +
+        'разрешите cookie — после этого регистрация и вход заработают.',
+      403,
+      'csrf_cookie_blocked',
+    );
+  }
+
   // Тихое обновление сессии при истёкшем access-токене (одна попытка)
   if (
     response.status === 401 &&
@@ -112,27 +151,12 @@ async function request<T>(
     }
   }
 
-  if (response.status === 204) {
-    return undefined as T;
-  }
-
-  const text = await response.text();
-  let data: unknown = null;
-  if (text) {
-    try {
-      data = JSON.parse(text);
-    } catch {
-      data = null;
-    }
-  }
-
   if (!response.ok) {
     const detail =
       (data as { detail?: string } | null)?.detail ??
       (response.status >= 500
         ? 'Внутренняя ошибка сервера. Попробуйте позже.'
         : 'Запрос не выполнен. Попробуйте ещё раз.');
-    const code = (data as { code?: string } | null)?.code;
     throw new ApiError(detail, response.status, code);
   }
 
