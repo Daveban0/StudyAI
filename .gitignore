@@ -1,0 +1,43 @@
+# --- Secrets & env ---
+.env
+.env.*
+!.env.example
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+coverage.xml
+
+# --- Node / Frontend ---
+node_modules/
+dist/
+.vite/
+*.local
+
+# --- IDE / OS ---
+.idea/
+.vscode/
+.DS_Store
+*.swp
+
+# --- Docker / logs ---
+*.log
+logs/
+nginx/logs/
+
+# --- Backups (scripts/backup.sh) ---
+backups/
+*.dump
+*.sql.gz
+
+# --- Uploaded temp files ---
+tmp/
+media/tmp/
