@@ -9,6 +9,7 @@ from app.api.v1.routers import (
     health,
     notes,
     quizzes,
+    schedule,
     uploads,
     users,
 )
@@ -21,6 +22,8 @@ api_router.include_router(chats.router)
 api_router.include_router(uploads.router)
 api_router.include_router(notes.router)
 api_router.include_router(quizzes.router)
+api_router.include_router(schedule.router)
+api_router.include_router(schedule.notifications_router)
 # Этап 7: notes
 # Этап 8: tests
 # Этап 9: schedule, reminders, notifications

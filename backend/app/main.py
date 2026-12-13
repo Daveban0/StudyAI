@@ -49,8 +49,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         settings.ENVIRONMENT,
         APP_VERSION,
     )
+    # Планировщик: напоминания и пропущенные события (состояние в БД)
+    from app.services.scheduler import start_scheduler, stop_scheduler
+
+    start_scheduler()
     yield
     logger.info("Остановка Study AI backend…")
+    stop_scheduler()
     await dispose_engine()
 
 
