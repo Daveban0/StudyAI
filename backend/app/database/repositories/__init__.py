@@ -7,6 +7,7 @@ from app.database.repositories.chats import (
 from app.database.repositories.notes import NoteRepository
 from app.database.repositories.system import (
     AIProviderSettingRepository,
+    AnnouncementRepository,
     ErrorLogRepository,
     SystemSettingRepository,
 )
@@ -19,6 +20,7 @@ from app.database.repositories.users import (
 
 __all__ = [
     "AIProviderSettingRepository",
+    "AnnouncementRepository",
     "BaseRepository",
     "ChatMessageRepository",
     "ChatSessionRepository",

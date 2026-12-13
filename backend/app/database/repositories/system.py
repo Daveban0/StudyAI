@@ -6,7 +6,12 @@ from typing import Any
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database.models import AIProviderSetting, ErrorLog, SystemSetting
+from app.database.models import (
+    AIProviderSetting,
+    Announcement,
+    ErrorLog,
+    SystemSetting,
+)
 from app.database.repositories.base import BaseRepository
 
 
@@ -137,3 +142,23 @@ class ErrorLogRepository(BaseRepository[ErrorLog]):
             delete(ErrorLog).where(ErrorLog.created_at < cutoff)
         )
         return int(result.rowcount or 0)
+
+
+class AnnouncementRepository(BaseRepository[Announcement]):
+    model = Announcement
+
+    async def list_recent(self, limit: int = 50) -> list[Announcement]:
+        result = await self.session.execute(
+            select(Announcement)
+            .order_by(Announcement.created_at.desc(), Announcement.id.desc())
+            .limit(limit)
+        )
+        return list(result.scalars().all())
+
+    async def set_active(self, announcement_id: int, active: bool) -> bool:
+        result = await self.session.execute(
+            update(Announcement)
+            .where(Announcement.id == announcement_id)
+            .values(is_active=active)
+        )
+        return bool(result.rowcount)

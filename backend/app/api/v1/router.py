@@ -4,6 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from app.api.v1.routers import (
+    admin,
     auth,
     chats,
     health,
@@ -28,6 +29,7 @@ api_router.include_router(schedule.notifications_router)
 api_router.include_router(stats.stats_router)
 api_router.include_router(stats.goals_router)
 api_router.include_router(stats.study_router)
+api_router.include_router(admin.router)
 # Этап 7: notes
 # Этап 8: tests
 # Этап 9: schedule, reminders, notifications

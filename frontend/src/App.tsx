@@ -9,7 +9,6 @@ import HelpPage from './pages/HelpPage';
 import NotFoundPage from './pages/NotFoundPage';
 import ForbiddenPage from './pages/ForbiddenPage';
 import DashboardPage from './pages/app/DashboardPage';
-import SectionStubPage from './pages/app/SectionStubPage';
 import TutorPage from './pages/app/TutorPage';
 import SolvePage from './pages/app/SolvePage';
 import NotesPage from './pages/app/NotesPage';
@@ -17,6 +16,7 @@ import TestsPage from './pages/app/TestsPage';
 import SchedulePage from './pages/app/SchedulePage';
 import StatsPage from './pages/app/StatsPage';
 import GoalsPage from './pages/app/GoalsPage';
+import AdminPage from './pages/app/AdminPage';
 import OnboardingPage from './pages/app/OnboardingPage';
 import SettingsPage from './pages/app/SettingsPage';
 import SubjectsPage from './pages/app/SubjectsPage';
@@ -84,7 +84,7 @@ export default function App() {
           path="admin"
           element={
             <RequireAdmin>
-              <SectionStubPage title="Админ-панель" icon="🛡️" stage={11} />
+              <AdminPage />
             </RequireAdmin>
           }
         />

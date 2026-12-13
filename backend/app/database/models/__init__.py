@@ -4,7 +4,8 @@
 Таблицы: users, refresh_tokens, user_settings, user_subjects,
 chat_sessions, chat_messages, notes, tests, test_questions, test_results,
 schedules, reminders, notifications, learning_goals, usage_statistics,
-study_sessions, system_settings, ai_provider_settings, error_logs.
+study_sessions, system_settings, ai_provider_settings, error_logs,
+announcements.
 """
 from app.database.models.chat import CHAT_MODES, ChatMessage, ChatSession
 from app.database.models.exams import (
@@ -28,7 +29,12 @@ from app.database.models.schedule import (
     Reminder,
     Schedule,
 )
-from app.database.models.system import AIProviderSetting, ErrorLog, SystemSetting
+from app.database.models.system import (
+    AIProviderSetting,
+    Announcement,
+    ErrorLog,
+    SystemSetting,
+)
 from app.database.models.user import (
     EDUCATION_LEVELS,
     EXPLANATION_FORMATS,
@@ -41,6 +47,7 @@ from app.database.models.user import (
 
 __all__ = [
     "AIProviderSetting",
+    "Announcement",
     "ChatMessage",
     "ChatSession",
     "ErrorLog",
@@ -69,3 +76,4 @@ __all__ = [
     "SUBJECTS",
     "TEST_STATUSES",
 ]
+

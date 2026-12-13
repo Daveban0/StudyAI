@@ -86,3 +86,25 @@ class ErrorLog(Base):
     )
     context: Mapped[dict | None] = mapped_column(JSONType, nullable=True)
     created_at: Mapped[datetime] = ts_column()
+
+
+class Announcement(Base):
+    """Объявление администрации: показывается всем пользователям.
+
+    Помимо записи здесь, при создании каждому активному пользователю
+    создаётся Notification(kind='announcement') — чтобы пришло в колокольчик.
+    """
+
+    __tablename__ = "announcements"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    link: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
+    created_by: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = ts_column()

@@ -49,6 +49,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         settings.ENVIRONMENT,
         APP_VERSION,
     )
+    # Первый администратор (INITIAL_ADMIN_*) — один раз, если админов нет
+    from app.services.admin.bootstrap import ensure_initial_admin
+
+    try:
+        await ensure_initial_admin()
+    except Exception:  # noqa: BLE001 — старт не должен падать из-за bootstrap
+        logger.exception("Не удалось создать первого администратора")
+
     # Планировщик: напоминания и пропущенные события (состояние в БД)
     from app.services.scheduler import start_scheduler, stop_scheduler
 

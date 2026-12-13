@@ -1,6 +1,6 @@
 """Проверка миграций в изолированной среде (запускается тестом как subprocess).
 
-1) свежий PostgreSQL → alembic upgrade head → 19 таблиц;
+1) свежий PostgreSQL → alembic upgrade head → 20 таблиц;
 2) alembic downgrade base → таблиц нет;
 3) alembic upgrade head → схема создаётся снова.
 """
@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlparse
 import pgserver
 import psycopg2
 
-EXPECTED_TABLES = 19
+EXPECTED_TABLES = 20  # + announcements (этап 11)
 BACKEND_DIR = pathlib.Path(__file__).resolve().parents[1]
 
 
