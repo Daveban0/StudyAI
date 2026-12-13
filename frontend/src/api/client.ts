@@ -3,10 +3,9 @@
  *
  * - все запросы идут на backend (`/api/v1/...`) с credentials: 'include'
  *   (HttpOnly-cookie с JWT);
- * - API-ключи ИИ НИКОГДА не передаются на frontend;
- * - единый формат ошибок: { detail: string, code?: string }.
- *
- * Этап 3: сюда добавится CSRF-заголовок (X-CSRF-Token) и ротация refresh-токена.
+ * - unsafe-запросы автоматически получают заголовок X-CSRF-Token из куки;
+ * - при 401 выполняется одна попытка тихого refresh-сессии и повтор запроса;
+ * - API-ключи ИИ НИКОГДА не передаются на frontend.
  */
 
 const API_BASE = '/api/v1';
@@ -27,6 +26,43 @@ interface RequestOptions {
   body?: unknown;
   signal?: AbortSignal;
   headers?: Record<string, string>;
+  /** @internal внутренний флаг — защита от бесконечного retry */
+  _retried?: boolean;
+}
+
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+export function getCookie(name: string): string | null {
+  const match = document.cookie.match(
+    new RegExp('(?:^|; )' + name + '=([^;]*)'),
+  );
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+/** Гарантирует наличие CSRF-куки (вызывает GET /auth/csrf при её отсутствии). */
+export async function ensureCsrf(): Promise<void> {
+  if (getCookie('sa_csrf')) return;
+  try {
+    await fetch(`${API_BASE}/auth/csrf`, { credentials: 'include' });
+  } catch {
+    /* сеть недоступна — запрос всё равно уйдёт и получит понятную ошибку */
+  }
+}
+
+async function tryRefresh(): Promise<boolean> {
+  try {
+    await ensureCsrf();
+    const res = await fetch(`${API_BASE}/auth/refresh`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'X-CSRF-Token': getCookie('sa_csrf') ?? '',
+      },
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 async function request<T>(
@@ -34,7 +70,12 @@ async function request<T>(
   path: string,
   options: RequestOptions = {},
 ): Promise<T> {
-  const { body, signal, headers = {} } = options;
+  const { body, signal, headers = {}, _retried } = options;
+  const isSafe = SAFE_METHODS.has(method);
+
+  if (!isSafe) {
+    await ensureCsrf();
+  }
 
   let response: Response;
   try {
@@ -43,6 +84,7 @@ async function request<T>(
       credentials: 'include',
       headers: {
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(!isSafe ? { 'X-CSRF-Token': getCookie('sa_csrf') ?? '' } : {}),
         ...headers,
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -54,6 +96,20 @@ async function request<T>(
       0,
       'network_error',
     );
+  }
+
+  // Тихое обновление сессии при истёкшем access-токене (одна попытка)
+  if (
+    response.status === 401 &&
+    !_retried &&
+    !path.startsWith('/auth/login') &&
+    !path.startsWith('/auth/register') &&
+    !path.startsWith('/auth/refresh')
+  ) {
+    const refreshed = await tryRefresh();
+    if (refreshed) {
+      return request<T>(method, path, { ...options, _retried: true });
+    }
   }
 
   if (response.status === 204) {

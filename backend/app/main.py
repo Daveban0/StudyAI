@@ -21,6 +21,13 @@ from app.api.v1.router import api_router
 from app.core.config import APP_VERSION, settings
 from app.core.exceptions import AppError
 from app.core.logging import redact, setup_logging
+from app.core.security import (
+    CSRF_COOKIE,
+    CSRF_HEADER,
+    csrf_tokens_match,
+    generate_csrf_token,
+    set_csrf_cookie,
+)
 from app.database.session import dispose_engine
 
 logger = logging.getLogger("app")
@@ -62,22 +69,37 @@ def create_app() -> FastAPI:
         openapi_url="/api/openapi.json" if not settings.is_production else None,
     )
 
-    # ---------- CORS (строгая настройка) ----------
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=settings.cors_origins_list,
-        allow_credentials=True,  # HttpOnly-cookies с JWT
-        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Content-Type", "X-CSRF-Token", "X-Request-ID"],
-        expose_headers=["X-Request-ID"],
-        max_age=600,
-    )
-
-    # ---------- Защитные заголовки + request ID + timing ----------
+    # ---------- CSRF (double-submit cookie) + request ID + timing + headers ----------
+    # ВАЖНО: этот middleware регистрируется ДО CORS, чтобы CORS оказался
+    # снаружи и оборачивал ответы (в т.ч. ошибки CSRF) своими заголовками.
     @app.middleware("http")
     async def security_and_context(request: Request, call_next: Any) -> Any:
         request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:16]
         request.state.request_id = request_id
+
+        # Проверка CSRF для небезопасных методов API (double-submit cookie)
+        if (
+            request.method in ("POST", "PUT", "PATCH", "DELETE")
+            and request.url.path.startswith(settings.API_V1_PREFIX)
+        ):
+            cookie_val = request.cookies.get(CSRF_COOKIE)
+            header_val = request.headers.get(CSRF_HEADER)
+            if not csrf_tokens_match(cookie_val, header_val):
+                logger.warning(
+                    "CSRF-проверка не пройдена | %s %s | rid=%s",
+                    request.method,
+                    request.url.path,
+                    request_id,
+                )
+                return JSONResponse(
+                    status_code=403,
+                    content={
+                        "detail": "Недействительный CSRF-токен. Обновите страницу.",
+                        "code": "csrf_failed",
+                    },
+                    headers={"X-Request-ID": request_id},
+                )
+
         started = time.perf_counter()
         try:
             response = await call_next(request)
@@ -95,6 +117,16 @@ def create_app() -> FastAPI:
         for header, value in SECURITY_HEADERS.items():
             response.headers.setdefault(header, value)
         response.headers["X-Request-ID"] = request_id
+
+        # Выдаём CSRF-куку, если её ещё нет (для всех ответов API)
+        if CSRF_COOKIE not in request.cookies:
+            already_set = any(
+                name.lower() == b"set-cookie" and CSRF_COOKIE.encode() in value
+                for name, value in response.raw_headers
+            )
+            if not already_set:
+                set_csrf_cookie(response, generate_csrf_token())
+
         logger.info(
             "%s %s -> %s | %.1fms | rid=%s",
             request.method,
@@ -104,6 +136,17 @@ def create_app() -> FastAPI:
             request_id,
         )
         return response
+
+    # ---------- CORS (строгая настройка, внешний слой) ----------
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins_list,
+        allow_credentials=True,  # HttpOnly-cookies с JWT
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "X-CSRF-Token", "X-Request-ID"],
+        expose_headers=["X-Request-ID"],
+        max_age=600,
+    )
 
     # ---------- Единая обработка ошибок ----------
     @app.exception_handler(AppError)

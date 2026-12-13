@@ -1,20 +1,20 @@
 import { FormEvent, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { api, ApiError } from '../api/client';
-
-interface AuthResponse {
-  user?: { id: string; email: string };
-}
+import { ApiError } from '../api/client';
+import { useAuthStore } from '../store/authStore';
 
 /**
- * Страница входа. Форма отправляет реальный запрос на POST /api/v1/auth/login
- * (эндпоинт включается на этапе 3 аутентификации) — до этого сервер
- * вернёт понятную ошибку, которая отображается пользователю.
+ * Страница входа. Реальный POST /api/v1/auth/login (HttpOnly-cookie + CSRF).
  */
 export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
+  const login = useAuthStore((s) => s.login);
+
   const flash = (location.state as { flash?: string } | null)?.flash;
+  const from = (
+    location.state as { from?: { pathname?: string } } | null
+  )?.from?.pathname;
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -32,17 +32,14 @@ export default function LoginPage() {
 
     setLoading(true);
     try {
-      await api.post<AuthResponse>('/auth/login', {
-        email: email.trim().toLowerCase(),
-        password,
-      });
-      navigate('/', { replace: true, state: { flash: 'Вы успешно вошли в систему.' } });
+      await login(email, password);
+      navigate(from && from !== '/login' ? from : '/app', { replace: true });
     } catch (err) {
-      const message =
+      setError(
         err instanceof ApiError
           ? err.message
-          : 'Не удалось выполнить вход. Попробуйте позже.';
-      setError(message);
+          : 'Не удалось выполнить вход. Попробуйте позже.',
+      );
     } finally {
       setLoading(false);
     }

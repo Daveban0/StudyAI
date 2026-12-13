@@ -1,19 +1,33 @@
+import { useEffect } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import PublicLayout from './layouts/PublicLayout';
+import AppLayout from './layouts/AppLayout';
 import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import HelpPage from './pages/HelpPage';
 import NotFoundPage from './pages/NotFoundPage';
 import ForbiddenPage from './pages/ForbiddenPage';
+import DashboardPage from './pages/app/DashboardPage';
+import SectionStubPage from './pages/app/SectionStubPage';
+import { RequireAdmin, RequireAuth } from './components/guards';
+import { useAuthStore } from './store/authStore';
 
 /**
- * Маршруты приложения (этап 1 — публичная часть).
- * Этап 3+: защищённая зона /app (дашборд, чат, конспекты и т.д.).
+ * Маршруты приложения.
+ * Публичная часть + защищённая зона /app (этап 3+).
  */
 export default function App() {
+  const bootstrap = useAuthStore((s) => s.bootstrap);
+
+  // Первичная инициализация: CSRF + проверка сессии
+  useEffect(() => {
+    void bootstrap();
+  }, [bootstrap]);
+
   return (
     <Routes>
+      {/* Публичные страницы */}
       <Route element={<PublicLayout />}>
         <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
@@ -23,8 +37,40 @@ export default function App() {
         <Route path="/404" element={<NotFoundPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
-      {/* После входа (этап 3) — редирект на личный кабинет */}
-      <Route path="/app" element={<Navigate to="/" replace />} />
+
+      {/* Личный кабинет */}
+      <Route
+        path="/app"
+        element={
+          <RequireAuth>
+            <AppLayout />
+          </RequireAuth>
+        }
+      >
+        <Route index element={<DashboardPage />} />
+        <Route path="tutor" element={<SectionStubPage title="ИИ-репетитор" icon="🤖" stage={5} />} />
+        <Route path="solve" element={<SectionStubPage title="Решить по фото / файлу" icon="📸" stage={6} />} />
+        <Route path="subjects" element={<SectionStubPage title="Мои предметы" icon="📚" stage={4} />} />
+        <Route path="notes" element={<SectionStubPage title="Конспекты" icon="📝" stage={7} />} />
+        <Route path="tests" element={<SectionStubPage title="Тесты и тренировки" icon="🧠" stage={8} />} />
+        <Route path="schedule" element={<SectionStubPage title="Расписание" icon="📅" stage={9} />} />
+        <Route path="stats" element={<SectionStubPage title="Статистика" icon="📊" stage={10} />} />
+        <Route path="goals" element={<SectionStubPage title="Мои цели" icon="🎯" stage={10} />} />
+        <Route path="settings" element={<SectionStubPage title="Настройки и профиль" icon="⚙️" stage={4} />} />
+        <Route path="help" element={<HelpPage />} />
+        <Route
+          path="admin"
+          element={
+            <RequireAdmin>
+              <SectionStubPage title="Админ-панель" icon="🛡️" stage={11} />
+            </RequireAdmin>
+          }
+        />
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
+
+      {/* После входа редирект в кабинет */}
+      <Route path="/app/*" element={<Navigate to="/app" replace />} />
     </Routes>
   );
 }

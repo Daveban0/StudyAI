@@ -89,6 +89,27 @@ from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _clean_tables_after_test():
+    """Изоляция тестов: очистка всех таблиц после КАЖДОГО теста.
+
+    Синхронная очистка через psycopg2 — не зависит от event loop pytest-asyncio.
+    """
+    yield
+    import app.database.models  # noqa: F401 — регистрация моделей
+    from app.database.base import Base
+
+    host = parse_qs(urlparse(os.environ["DATABASE_URL"]).query)["host"][0]
+    conn = psycopg2.connect(host=host, dbname="studyai_test", user="postgres")
+    conn.autocommit = True
+    try:
+        with conn.cursor() as cur:
+            names = ", ".join(f'"{t.name}"' for t in Base.metadata.sorted_tables)
+            cur.execute(f"TRUNCATE {names} RESTART IDENTITY CASCADE")
+    finally:
+        conn.close()
+
+
 @pytest.fixture()
 def client() -> Iterator[TestClient]:
     """TestClient с очисткой кэша настроек после теста."""

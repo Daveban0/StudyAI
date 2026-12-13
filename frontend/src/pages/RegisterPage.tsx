@@ -1,12 +1,9 @@
 import { FormEvent, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api, ApiError } from '../api/client';
+import { ApiError } from '../api/client';
+import { useAuthStore } from '../store/authStore';
 
-interface RegisterResponse {
-  user?: { id: string; email: string };
-}
-
-/** Проверка сложности пароля (та же логика — на backend). */
+/** Проверка сложности пароля (единая логика с backend). */
 function validatePassword(password: string): string | null {
   if (password.length < 8) return 'Пароль должен содержать минимум 8 символов.';
   if (!/[a-zа-яё]/.test(password)) return 'Добавьте хотя бы одну строчную букву.';
@@ -15,12 +12,10 @@ function validatePassword(password: string): string | null {
   return null;
 }
 
-/**
- * Страница регистрации. Отправляет реальный запрос POST /api/v1/auth/register
- * (включается на этапе 3); сервер валидирует данные повторно.
- */
+/** Регистрация: реальный POST /api/v1/auth/register. */
 export default function RegisterPage() {
   const navigate = useNavigate();
+  const register = useAuthStore((s) => s.register);
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -58,11 +53,7 @@ export default function RegisterPage() {
 
     setLoading(true);
     try {
-      await api.post<RegisterResponse>('/auth/register', {
-        name: name.trim(),
-        email: email.trim().toLowerCase(),
-        password,
-      });
+      await register(name, email, password);
       navigate('/login', {
         replace: true,
         state: { flash: 'Аккаунт создан! Теперь войдите на сайт.' },
