@@ -16,7 +16,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 RUN useradd --create-home --shell /usr/sbin/nologin appuser
 
 COPY app ./app
-# На этапе 2 сюда добавятся: COPY alembic ./alembic, COPY alembic.ini ./alembic.ini, COPY scripts ./scripts
+COPY alembic ./alembic
+COPY alembic.ini ./alembic.ini
 
 USER appuser
 

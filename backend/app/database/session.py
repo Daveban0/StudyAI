@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
 
@@ -18,17 +19,28 @@ _session_factory: async_sessionmaker[AsyncSession] | None = None
 
 
 def get_engine() -> AsyncEngine:
-    """Лениво создаёт асинхронный engine (повторно используемый)."""
+    """Лениво создаёт асинхронный engine (повторно используемый).
+
+    В тестах используется NullPool: pytest-asyncio создаёт новый event loop
+    на каждый тест, а переиспользование соединений между циклами недопустимо.
+    """
     global _engine
     if _engine is None:
-        _engine = create_async_engine(
-            settings.database_url,
-            echo=False,
-            pool_pre_ping=True,
-            pool_size=5,
-            max_overflow=10,
-            pool_recycle=1800,
-        )
+        if settings.is_test:
+            _engine = create_async_engine(
+                settings.database_url,
+                echo=False,
+                poolclass=NullPool,
+            )
+        else:
+            _engine = create_async_engine(
+                settings.database_url,
+                echo=False,
+                pool_pre_ping=True,
+                pool_size=5,
+                max_overflow=10,
+                pool_recycle=1800,
+            )
     return _engine
 
 
