@@ -52,6 +52,30 @@ study-ai/
 
 ---
 
+## Публичный сайт без сервера: GitHub Codespaces
+
+Проекту нужны Python-бэкенд, PostgreSQL и Redis, поэтому **GitHub Pages его не запустит**
+(Pages отдаёт только статические файлы). Самый быстрый способ получить обычный сайт
+в отдельной вкладке — GitHub Codespaces: там уже настроен `.devcontainer`.
+
+1. Откройте репозиторий → **Code ▾ → Codespaces → Create codespace on main**.
+2. Дождитесь окончания подготовки: контейнер сам выполнит `.devcontainer/start.sh`
+   (создаст `.env` со случайными секретами, соберёт образы, поднимет стек).
+3. Вкладка **Ports** → порт **8080** → **Open in Browser** (или иконка 🌐).
+   Получится адрес вида `https://<имя>-8080.app.github.dev` — открывается в отдельной
+   вкладке и на телефоне, cookie работают как на обычном сайте.
+
+Вход администратора по умолчанию: `admin@example.com` / `StudyAdmin123`.
+
+Чтобы заработали ИИ-функции (чат, объяснения, генерация тестов), добавьте ключ
+провайдера: **GitHub → Settings → Codespaces → Secrets → New secret** с именем
+`AI_API_KEY` (и при необходимости `AI_BASE_URL`, `AI_CHAT_MODEL`). Без ключа всё
+остальное — расписание, конспекты, цели, статистика, админка — работает.
+
+Если Codespaces недоступен, тот же результат даёт любой VPS:
+`cp .env.example .env` → заполнить секреты → `docker compose up -d --build`
+(см. следующий раздел).
+
 ## Быстрый старт (Docker)
 
 ```bash
@@ -278,6 +302,20 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 ---
 
 ## Безопасность
+
+Сессия устроена так, чтобы работать даже в урезанном окружении (встроенное окно,
+жёсткая блокировка cookie):
+
+* основной путь — access-JWT в HttpOnly-куке (`sa_access`, path=/api) + CSRF-защита;
+* резерв — refresh-токен в HttpOnly-куке (`sa_refresh`, path=/api). Он хранится в БД
+  хешем, отзывается при выходе и ротации, поэтому API принимает его как подтверждение
+  сессии, если access-кука не сохранилась. CSRF для POST/PUT/PATCH/DELETE проверяется
+  в любом случае (кроме запросов с `X-Auth-Mode: bearer`, который нельзя выставить
+  cross-site формой);
+* клиент дополнительно умеет работать вообще без cookie: получает токены в теле ответа,
+  хранит их в `localStorage`/`sessionStorage`, а если Storage запрещён — в URL-фрагменте
+  (`#access=…`, не уходит на сервер), и отправляет `Authorization: Bearer …`.
+
 
 * JWT (access/refresh, HttpOnly-cookies, ротация, CSRF-защита) — этап 3;
 * резервный режим без cookie: `/auth/*` возвращает `access_token`/`refresh_token`

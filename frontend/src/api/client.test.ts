@@ -4,6 +4,8 @@ import {
   ApiError,
   clearAuthTokens,
   getCookie,
+  hasAuthToken,
+  loadAuthTokens,
   setAuthTokens,
 } from './client';
 
@@ -151,6 +153,27 @@ describe('API-клиент', () => {
     expect(window.sessionStorage.getItem('sa_access')).toBe('access-123');
     clearAuthTokens();
     expect(window.sessionStorage.getItem('sa_access')).toBeNull();
+  });
+
+  it('без Storage держит токен в URL-фрагменте (переживает перезагрузку)', () => {
+    const setItem = vi
+      .spyOn(Storage.prototype, 'setItem')
+      .mockImplementation(() => {
+        throw new Error('Storage запрещён');
+      });
+    setAuthTokens('access-hash', 'refresh-hash');
+    expect(window.location.hash).toContain('access=access-hash');
+    expect(window.location.hash).toContain('refresh=refresh-hash');
+
+    setItem.mockRestore();
+    // «перезагрузка»: чистим память модуля и читаем из адреса
+    clearAuthTokens();
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    window.location.hash = '#access=access-hash&refresh=refresh-hash';
+    loadAuthTokens();
+    expect(hasAuthToken()).toBe(true);
+    clearAuthTokens();
   });
 
   it('читает куки через getCookie', () => {
