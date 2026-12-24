@@ -508,14 +508,86 @@ def test_connect_by_key_detects_gemini_and_anthropic(
     assert anthropic.json()["provider"] == "anthropic"
 
 
-def test_connect_by_key_rejects_unknown_prefix(
+def test_connect_by_key_requires_base_url_for_unknown_prefix(
     client: TestClient, admin_id: int
 ) -> None:
+    """Неизвестный префикс — можно подключить как свой шлюз, но нужен адрес."""
     r = client.post(
         f"{ADMIN}/ai-settings/chat/connect", json={"api_key": "unknown-key-12345"}
     )
     assert r.status_code == 422, r.text
-    assert "определить провайдера" in r.text
+    assert "адрес API" in r.text
+
+
+class _GatewayProvider(_FakeProvider):
+    """Заглушка OpenAI-совместимого шлюза (например, Arena API)."""
+
+    def __init__(self, models: list[str] | None = None) -> None:
+        super().__init__()
+        self._models = models or ["text-embedding-3-small", "arena-chat-1", "whisper-1"]
+
+    async def list_models(self) -> list[str]:
+        return list(self._models)
+
+
+def test_connect_arena_api_discovers_model(
+    client: TestClient, admin_id: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Arena API: ключ arena-…, модель подбирается по списку моделей шлюза."""
+    monkeypatch.setattr(
+        "app.services.admin.service.create_provider",
+        lambda cfg: _GatewayProvider(),
+    )
+    r = client.post(
+        f"{ADMIN}/ai-settings/chat/connect",
+        json={"api_key": "arena-secret-key-98765"},
+    )
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["ok"] is True
+    assert data["provider_label"] == "Arena API"
+    # embeddings/whisper отфильтрованы, выбрана чат-модель
+    assert data["model"] == "arena-chat-1"
+    assert data["settings"]["source"] == "db"
+    assert "arena-secret-key-98765" not in r.text
+
+
+def test_connect_custom_gateway_with_explicit_base_url(
+    client: TestClient, admin_id: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Свой шлюз: неизвестный ключ + адрес API + модель из запроса."""
+    monkeypatch.setattr(
+        "app.services.admin.service.create_provider", lambda cfg: _GatewayProvider()
+    )
+    r = client.post(
+        f"{ADMIN}/ai-settings/chat/connect",
+        json={
+            "api_key": "custom-key-123456",
+            "base_url": "https://gateway.example.com/v1",
+            "model": "my-chat-model",
+        },
+    )
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["ok"] is True
+    assert data["provider_label"] == "Свой шлюз (OpenAI-совместимый)"
+    assert data["base_url"] == "https://gateway.example.com/v1"
+    assert data["model"] == "my-chat-model"
+
+
+def test_connect_arena_base_url_override(
+    client: TestClient, admin_id: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Адрес Arena API можно переопределить (свой регион/прокси)."""
+    monkeypatch.setattr(
+        "app.services.admin.service.create_provider", lambda cfg: _GatewayProvider()
+    )
+    r = client.post(
+        f"{ADMIN}/ai-settings/chat/connect",
+        json={"api_key": "arena-key-123456789", "base_url": "https://eu.arena.example/v1"},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["base_url"] == "https://eu.arena.example/v1"
 
 
 def test_connect_by_key_does_not_save_failed_key(

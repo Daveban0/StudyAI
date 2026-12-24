@@ -65,6 +65,9 @@ class Settings(BaseSettings):
     AI_API_KEY: SecretStr = SecretStr("")
     AI_BASE_URL: str = ""
     AI_CHAT_MODEL: str = ""
+    # Публичный адрес Arena API (OpenAI-совместимый шлюз). Можно переопределить
+    # в админке полем «Адрес API» или переменной окружения ARENA_BASE_URL.
+    ARENA_BASE_URL: str = "https://api.arena.ai/v1"
     AI_TIMEOUT: float = 60.0
     AI_MAX_TOKENS: int = 2048
     AI_TEMPERATURE: float = 0.7

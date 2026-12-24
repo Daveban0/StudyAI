@@ -41,3 +41,9 @@ backups/
 # --- Uploaded temp files ---
 tmp/
 media/tmp/
+
+# Android-оболочка (APK) — генерируется Capacitor в CI: npx cap add android
+frontend/android/
+frontend/.idea/
+*.apk
+*.aab

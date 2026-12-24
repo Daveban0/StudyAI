@@ -184,6 +184,54 @@ describe('Админ-панель', () => {
     });
   });
 
+  it('передаёт адрес и модель для Arena API или своего шлюза', async () => {
+    const fetchMock = mockFetch({
+      'GET /api/v1/admin/overview': { status: 200, body: overview },
+      'GET /api/v1/admin/ai-settings/chat': { status: 200, body: aiSettings },
+      'POST /api/v1/admin/ai-settings/chat/connect': {
+        status: 200,
+        body: {
+          ok: true,
+          provider: 'openai_compatible',
+          provider_label: 'Arena API',
+          model: 'arena-chat-1',
+          base_url: 'https://api.arena.ai/v1',
+          latency_ms: 210,
+          error: null,
+          settings: { ...aiSettings, source: 'db', use_env: false, model: 'arena-chat-1' },
+        },
+      },
+    });
+    render(
+      <MemoryRouter>
+        <AdminPage />
+      </MemoryRouter>,
+    );
+    await screen.findByText('34');
+    fireEvent.click(screen.getByRole('tab', { name: /ии-провайдер/i }));
+
+    fireEvent.change(await screen.findByLabelText(/^api-ключ$/i), {
+      target: { value: 'arena-key-123456789' },
+    });
+    fireEvent.change(screen.getByLabelText(/адрес api \(base url\)/i), {
+      target: { value: 'https://api.arena.ai/v1' },
+    });
+    fireEvent.change(screen.getByLabelText(/модель \(необязательно\)/i), {
+      target: { value: 'arena-chat-1' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^подключить$/i }));
+
+    expect(await screen.findByText(/подключено: arena api/i)).toBeInTheDocument();
+    const connectCall = fetchMock.mock.calls.find(([url, init]) =>
+      String(url).includes('/connect') && init?.method === 'POST',
+    );
+    expect(JSON.parse(String(connectCall?.[1]?.body))).toEqual({
+      api_key: 'arena-key-123456789',
+      base_url: 'https://api.arena.ai/v1',
+      model: 'arena-chat-1',
+    });
+  });
+
   it('показывает результат проверки соединения', async () => {
     mockFetch({
       'GET /api/v1/admin/overview': { status: 200, body: overview },

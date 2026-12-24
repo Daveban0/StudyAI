@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from app.core.config import settings as app_settings
+
 
 @dataclass(frozen=True)
 class ProviderPreset:
@@ -25,6 +27,17 @@ class ProviderPreset:
 
 
 PRESETS: tuple[ProviderPreset, ...] = (
+    ProviderPreset(
+        provider="openai_compatible",
+        label="Arena API",
+        # Адрес переопределяется ARENA_BASE_URL или полем «Адрес API» в админке;
+        # модель подбирается автоматически по списку моделей шлюза.
+        base_url=app_settings.ARENA_BASE_URL,
+        chat_model="",
+        vision_model="",
+        key_prefixes=("arena-", "sk-arena-", "ar-"),
+        hint="ключи Arena API начинаются на arena-…",
+    ),
     ProviderPreset(
         provider="gemini",
         label="Google Gemini",
@@ -84,6 +97,18 @@ PRESETS: tuple[ProviderPreset, ...] = (
 # Что показываем в интерфейсе как подсказку
 SUPPORTED_HINT = ", ".join(
     f"{p.label} ({p.key_prefixes[0]}…)" for p in PRESETS
+)
+
+
+# Провайдер по умолчанию для «своего шлюза» (адрес указывает админ)
+CUSTOM_PRESET = ProviderPreset(
+    provider="openai_compatible",
+    label="Свой шлюз (OpenAI-совместимый)",
+    base_url="",
+    chat_model="",
+    vision_model="",
+    key_prefixes=(),
+    hint="укажите адрес API вручную",
 )
 
 

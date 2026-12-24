@@ -83,9 +83,20 @@ class AITestIn(BaseModel):
 
 
 class AIKeyIn(BaseModel):
-    """Подключение по одному ключу: провайдер и модель определяются сами."""
+    """Подключение по одному ключу: провайдер и модель определяются сами.
+
+    Для Arena API и любых своих шлюзов можно явно указать адрес API
+    и модель — они имеют приоритет над пресетом.
+    """
 
     api_key: str = Field(min_length=8, max_length=500)
+    base_url: str = Field(default="", max_length=500)
+    model: str = Field(default="", max_length=120)
+
+    @field_validator("base_url")
+    @classmethod
+    def _check_base_url(cls, v: str) -> str:
+        return ensure_safe_base_url(v or "")
 
     @field_validator("api_key")
     @classmethod
