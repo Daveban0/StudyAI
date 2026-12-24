@@ -91,6 +91,27 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Подготовить APK к публикации
+        run: cp frontend/android/app/build/outputs/apk/debug/app-debug.apk "study-ai-${VERSION}.apk"
+        env:
+          VERSION: ${{ inputs.version_name }}
+
+      - name: Публикация в Releases (скачивание с телефона в один тап)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-v${{ inputs.version_name }}
+          name: Study AI ${{ inputs.version_name }} (APK)
+          body: |
+            Android-приложение Study AI.
+
+            Адрес сайта внутри приложения: ${{ inputs.app_url }}
+            Сборка: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            Установка: скачайте файл `study-ai-${{ inputs.version_name }}.apk` ниже,
+            откройте его на телефоне и разрешите установку из этого источника.
+          files: study-ai-${{ inputs.version_name }}.apk
+          fail_on_unmatched_files: true
+
       - name: Итог
         run: |
           {
@@ -99,6 +120,6 @@ jobs:
             echo "Адрес сайта в приложении: \`${{ inputs.app_url }}\`"
             echo "Версия: \`${{ inputs.version_name }}\`"
             echo ""
-            echo "Скачать: вкладка **Actions → этот запуск → Artifacts → study-ai-apk**."
+            echo "Скачать: раздел **Releases** (тег \`apk-v${{ inputs.version_name }}\`) или Artifacts этого запуска."
             echo "Установка на Android: открыть файл, разрешить установку из этого источника."
           } >> "$GITHUB_STEP_SUMMARY"
