@@ -48,13 +48,19 @@ jobs:
         run: npm run build
 
       - name: Настройка Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Настройка Android SDK
-        uses: android-actions/setup-android@v3
+      # На ubuntu-latest Android SDK уже установлен (ANDROID_HOME),
+      # поэтому отдельный setup-android не нужен — только проверяем окружение.
+      - name: Проверка Android SDK
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME:-<пусто>}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-<пусто>}"
+          ls "${ANDROID_HOME:-/usr/local/lib/android/sdk}" | head
+          java -version
 
       - name: Генерация Android-проекта (Capacitor)
         working-directory: frontend
