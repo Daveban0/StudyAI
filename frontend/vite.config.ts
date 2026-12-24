@@ -22,7 +22,10 @@ const apiProxy: Record<string, ProxyOptions> = {
 };
 
 export default defineConfig({
-  base: '/StudyAI/',
+  // Базовый путь. По умолчанию корень — так сайт работает и в Docker/nginx,
+  // и в Codespaces, и в превью. Для хостинга в подкаталоге (например,
+  // GitHub Pages) соберите с VITE_BASE=/StudyAI/: npm run build.
+  base: process.env.VITE_BASE ?? '/',
   plugins: [react()],
   server: {
     host: '0.0.0.0',

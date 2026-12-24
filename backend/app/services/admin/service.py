@@ -50,7 +50,7 @@ from app.schemas.admin import (
     LimitsOut,
 )
 from app.services.ai import AIConfig, create_provider, get_ai_config
-from app.services.ai.presets import SUPPORTED_HINT, detect_preset
+from app.services.ai.presets import CUSTOM_PRESET, SUPPORTED_HINT, detect_preset
 from app.services.ai.base import AIMessage
 from app.services.scheduler.jobs import scheduler
 from app.utils.url_guard import ensure_safe_base_url
@@ -152,91 +152,159 @@ class AdminService:
         logger.info("Админ обновил настройки ИИ scope=%s", scope)
         return await self.get_ai_settings(scope)
 
-    async def connect_with_key(self, scope: str, payload: AIKeyIn) -> AIConnectOut:
-        """Подключить ИИ по одному API-ключу.
-
-        Провайдер, адрес API и модели определяются по префиксу ключа.
-        Сначала делаем реальный тестовый запрос — и только если он удался,
-        сохраняем настройки (для чата и для фото сразу, ключ один).
-        """
-        key = payload.api_key.strip()
-        preset = detect_preset(key)
-        if preset is None:
-            raise ValidationAppError(
-                "Не удалось определить провайдера по ключу. Поддерживаются: "
-                f"{SUPPORTED_HINT}. Другой провайдер можно настроить вручную "
-                "в расширенных настройках."
-            )
-
-        base_url = ensure_safe_base_url(preset.base_url)
-        chat_model = preset.chat_model
-        vision_model = preset.vision_model or preset.chat_model
-
-        config = AIConfig(
-            provider=preset.provider,
-            api_key=key,
+    async def _discover_models(
+        self, provider_name: str, api_key: str, base_url: str
+    ) -> list[str]:
+        """Список моделей шлюза, отсортированный по пригодности для чата."""
+        probe = AIConfig(
+            provider=provider_name,
+            api_key=api_key,
             base_url=base_url,
-            model=chat_model,
+            model=None,
             temperature=0.0,
             max_tokens=16,
             timeout=app_settings.AI_TIMEOUT,
         )
-        provider = create_provider(config)
-        started = time.perf_counter()
-        ok = True
-        error: str | None = None
+        provider = create_provider(probe)
         try:
-            await provider.chat(
-                [AIMessage(role="user", content="Ответь одним словом: pong")],
-                model=chat_model,
-                temperature=0.0,
-                max_tokens=16,
-            )
-        except Exception as exc:  # noqa: BLE001 — текст ошибки показываем админу
-            ok = False
-            error = (getattr(exc, "message", None) or str(exc) or exc.__class__.__name__)[:500]
-            logger.warning("Подключение ИИ по ключу не удалось: %s", error)
+            models = await provider.list_models()
+        except Exception as exc:  # noqa: BLE001 — подбор модели не критичен
+            logger.info("Не удалось получить список моделей: %s", exc)
+            return []
         finally:
             await provider.aclose()
-        latency = int((time.perf_counter() - started) * 1000)
 
-        if ok:
-            try:
-                encrypted = encrypt_value(key)
-            except Exception:  # noqa: BLE001 — EncryptionNotConfigured
-                raise ValidationAppError(
-                    "ENCRYPTION_KEY не настроен на сервере: сохранить ключ ИИ "
-                    "в БД невозможно. Задайте ENCRYPTION_KEY в .env и перезапустите."
-                ) from None
-            common = {
-                "use_env": False,
-                "provider": preset.provider,
-                "base_url": base_url,
-                "api_key_encrypted": encrypted,
-                "timeout": app_settings.AI_TIMEOUT,
-                "temperature": app_settings.AI_TEMPERATURE,
-                "max_tokens": app_settings.AI_MAX_TOKENS,
-            }
-            await self.ai_settings.upsert(scope, {**common, "model": chat_model})
-            if scope == "chat":
-                await self.ai_settings.upsert("vision", {**common, "model": vision_model})
-            else:
-                await self.ai_settings.upsert("chat", {**common, "model": chat_model})
-            await self.session.commit()
-            logger.info(
-                "ИИ подключён по ключу: провайдер=%s модель=%s", preset.provider, chat_model
+        skip = ("embed", "whisper", "tts", "dall", "moderation", "image", "rerank")
+        candidates = [
+            m for m in models if not any(word in m.lower() for word in skip)
+        ] or list(models)
+        # Сначала «обычные» чат-модели
+        preferred = ("gpt-4o-mini", "gpt-4", "claude", "gemini", "llama", "deepseek", "qwen")
+        candidates.sort(
+            key=lambda m: next(
+                (i for i, word in enumerate(preferred) if word in m.lower()),
+                len(preferred),
+            )
+        )
+        return candidates[:5]
+
+    async def connect_with_key(self, scope: str, payload: AIKeyIn) -> AIConnectOut:
+        """Подключить ИИ по одному API-ключу.
+
+        Провайдер определяется по префиксу ключа. Для Arena API и своих шлюзов
+        адрес и модель можно указать явно; если модель не задана — подбирается
+        автоматически по списку моделей (`/models`). Настройки сохраняются
+        только после успешного тестового запроса.
+        """
+        key = payload.api_key.strip()
+        preset = detect_preset(key)
+        base_url = ensure_safe_base_url(
+            (payload.base_url or "").strip() or (preset.base_url if preset else "")
+        )
+        if not base_url:
+            raise ValidationAppError(
+                "Укажите адрес API (base URL), например https://api.arena.ai/v1 — "
+                "по этому адресу провайдер отдаёт OpenAI-совместимый API."
             )
 
-        settings_out = await self.get_ai_settings(scope)
+        provider_name = preset.provider if preset else CUSTOM_PRESET.provider
+        label = preset.label if preset else CUSTOM_PRESET.label
+
+        explicit_model = payload.model.strip()
+        candidates: list[str] = []
+        if explicit_model:
+            candidates = [explicit_model]
+        elif preset and preset.chat_model:
+            candidates = [preset.chat_model]
+        else:
+            candidates = await self._discover_models(provider_name, key, base_url)
+            if not candidates:
+                raise ValidationAppError(
+                    "Не удалось получить список моделей по этому адресу. "
+                    "Укажите модель вручную в поле «Модель»."
+                )
+
+        started = time.perf_counter()
+        error: str | None = None
+        chosen: str | None = None
+        for model in candidates:
+            config = AIConfig(
+                provider=provider_name,
+                api_key=key,
+                base_url=base_url,
+                model=model,
+                temperature=0.0,
+                max_tokens=16,
+                timeout=app_settings.AI_TIMEOUT,
+            )
+            probe = create_provider(config)
+            try:
+                await probe.chat(
+                    [AIMessage(role="user", content="Ответь одним словом: pong")],
+                    model=model,
+                    temperature=0.0,
+                    max_tokens=16,
+                )
+                chosen = model
+                break
+            except Exception as exc:  # noqa: BLE001 — показываем текст админу
+                error = (
+                    getattr(exc, "message", None) or str(exc) or exc.__class__.__name__
+                )[:500]
+                logger.warning("Модель %s не подошла: %s", model, error)
+            finally:
+                await probe.aclose()
+        latency = int((time.perf_counter() - started) * 1000)
+
+        if chosen is None:
+            return AIConnectOut(
+                ok=False,
+                provider=provider_name,
+                provider_label=label,
+                model=candidates[0] if candidates else "",
+                base_url=base_url,
+                latency_ms=latency,
+                error=error,
+                settings=await self.get_ai_settings(scope),
+            )
+
+        try:
+            encrypted = encrypt_value(key)
+        except Exception:  # noqa: BLE001 — EncryptionNotConfigured
+            raise ValidationAppError(
+                "ENCRYPTION_KEY не настроен на сервере: сохранить ключ ИИ "
+                "в БД невозможно. Задайте ENCRYPTION_KEY в .env и перезапустите."
+            ) from None
+
+        common = {
+            "use_env": False,
+            "provider": provider_name,
+            "base_url": base_url,
+            "api_key_encrypted": encrypted,
+            "timeout": app_settings.AI_TIMEOUT,
+            "temperature": app_settings.AI_TEMPERATURE,
+            "max_tokens": app_settings.AI_MAX_TOKENS,
+        }
+        await self.ai_settings.upsert(scope, {**common, "model": chosen})
+        other = "vision" if scope == "chat" else "chat"
+        other_model = (preset.vision_model if preset and preset.vision_model else chosen)
+        await self.ai_settings.upsert(other, {**common, "model": other_model})
+        await self.session.commit()
+        logger.info(
+            "ИИ подключён по ключу: провайдер=%s модель=%s адрес=%s",
+            provider_name,
+            chosen,
+            base_url,
+        )
         return AIConnectOut(
-            ok=ok,
-            provider=preset.provider,
-            provider_label=preset.label,
-            model=chat_model,
+            ok=True,
+            provider=provider_name,
+            provider_label=label,
+            model=chosen,
             base_url=base_url,
             latency_ms=latency,
-            error=error,
-            settings=settings_out,
+            error=None,
+            settings=await self.get_ai_settings(scope),
         )
 
     async def reset_ai_settings(self, scope: str) -> AISettingsOut:

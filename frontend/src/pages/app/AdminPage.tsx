@@ -300,6 +300,8 @@ function AiTab() {
   const [testing, setTesting] = useState(false);
   const [test, setTest] = useState<TestResult | null>(null);
   const [mainKey, setMainKey] = useState('');
+  const [mainBaseUrl, setMainBaseUrl] = useState('');
+  const [mainModel, setMainModel] = useState('');
   const [connecting, setConnecting] = useState(false);
   const [connectResult, setConnectResult] = useState<ConnectResult | null>(null);
 
@@ -346,9 +348,12 @@ function AiTab() {
     setNotice(null);
     setConnectResult(null);
     try {
+      const payload: Record<string, string> = { api_key: key };
+      if (mainBaseUrl.trim()) payload.base_url = mainBaseUrl.trim();
+      if (mainModel.trim()) payload.model = mainModel.trim();
       const data = await api.post<ConnectResult>(
         '/admin/ai-settings/chat/connect',
-        { api_key: key },
+        payload,
       );
       setConnectResult(data);
       if (data.ok) {
@@ -467,11 +472,43 @@ function AiTab() {
             </button>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Подходят ключи Gemini (AIza…), Groq (gsk_…), OpenRouter (sk-or-…),
-            OpenAI (sk-…), Anthropic (sk-ant-…), xAI (xai-…). Провайдер, адрес API и
-            модели для текста и фото определяются автоматически — выбирать ничего не нужно.
-            Ключ хранится в БД зашифрованным и никогда не попадает в браузер.
+            Подходят ключи Arena API (arena-…), Gemini (AIza…), Groq (gsk_…),
+            OpenRouter (sk-or-…), OpenAI (sk-…), Anthropic (sk-ant-…), xAI (xai-…).
+            Провайдер, адрес и модели для текста и фото определяются автоматически —
+            выбирать ничего не нужно. Ключ хранится в БД зашифрованным.
           </p>
+
+          <details className="rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-800">
+            <summary className="cursor-pointer text-xs font-medium text-slate-600 dark:text-slate-300">
+              Arena API или свой шлюз: адрес и модель (необязательно)
+            </summary>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              <div>
+                <label htmlFor="ai-key-base" className="label">Адрес API (base URL)</label>
+                <input
+                  id="ai-key-base"
+                  className="input"
+                  value={mainBaseUrl}
+                  onChange={(e) => setMainBaseUrl(e.target.value)}
+                  placeholder="https://api.arena.ai/v1"
+                />
+              </div>
+              <div>
+                <label htmlFor="ai-key-model" className="label">Модель (необязательно)</label>
+                <input
+                  id="ai-key-model"
+                  className="input"
+                  value={mainModel}
+                  onChange={(e) => setMainModel(e.target.value)}
+                  placeholder="подберётся автоматически"
+                />
+              </div>
+            </div>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Нужно только для Arena API с нестандартным адресом и для своих
+              OpenAI-совместимых шлюзов. Адрес подставляется из ARENA_BASE_URL.
+            </p>
+          </details>
         </form>
 
         {connectResult && (
