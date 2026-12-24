@@ -1,0 +1,62 @@
+name: APK sync to branch
+
+# Транспортный workflow: скачивает APK из Releases и коммитит его
+# в ту ветку, с которой запущен, чтобы файл можно было забрать через git.
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Тег релиза с APK"
+        required: true
+        default: "apk-v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    name: Скачать APK и закоммитить
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout ветки запуска
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Скачать APK из релиза
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p apk
+          gh release download "$TAG" --pattern '*.apk' --dir apk
+          ls -l apk
+          test -n "$(ls -A apk)" || { echo "APK не найден в релизе $TAG"; exit 1; }
+
+      - name: Проверить, что это настоящий APK
+        run: |
+          set -euo pipefail
+          f=$(ls apk/*.apk | head -1)
+          echo "файл: $f"
+          python3 - "$f" <<'PY'
+          import sys, zipfile
+          p = sys.argv[1]
+          z = zipfile.ZipFile(p)
+          names = z.namelist()
+          need = ["AndroidManifest.xml", "classes.dex", "resources.arsc"]
+          missing = [n for n in need if n not in names]
+          print("записей в архиве:", len(names))
+          print("обязательные файлы:", "ок" if not missing else f"нет {missing}")
+          if missing:
+              raise SystemExit(1)
+          PY
+
+      - name: Закоммитить APK в ветку
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f apk
+          git commit -m "chore: APK из релиза ${{ inputs.release_tag }} (транспортный коммит)"
+          git push origin "HEAD:${{ github.ref_name }}"
